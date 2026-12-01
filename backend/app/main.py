@@ -2,9 +2,11 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import create_engine, text
+
 from app.db import Base
-from app import models  # noqa: F401 — registers models with Base.metadata
+from app import models  # noqa: F401
 from app.auth import router as auth_router
+from app.documents import router as documents_router
 
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
@@ -25,11 +27,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Creates tables on startup. For a prototype this replaces Alembic.
-# Later: switch to proper Alembic migrations.
 Base.metadata.create_all(bind=engine)
 
 app.include_router(auth_router)
+app.include_router(documents_router)
 
 @app.get("/health")
 def health():
