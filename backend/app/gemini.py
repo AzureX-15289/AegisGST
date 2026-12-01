@@ -20,7 +20,7 @@ _client = (
         api_key=_api_key,
         http_options=types.HttpOptions(
             api_version="v1beta",
-            timeout=30_000,  # 30s per request — kills hung calls
+            timeout=45_000,  # Six app-level attempts stay within Vercel's 300s limit.
         ),
     )
     if _api_key
