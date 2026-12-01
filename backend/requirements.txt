@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+sqlalchemy
+alembic
+psycopg[binary]>=3.3.6
+pydantic
+pydantic-settings
+email-validator
+argon2-cffi
+python-multipart
+httpx
+google-genai
