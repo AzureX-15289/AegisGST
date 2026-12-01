@@ -1,11 +1,12 @@
+export const dynamic = "force-dynamic";
+
 type HealthResponse = { status: string };
 
 async function getHealth(): Promise<HealthResponse> {
   try {
     const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/health`, { cache: "no-store" });
     if (!res.ok) return { status: "down" };
-    const data = (await res.json()) as HealthResponse;
-    return data;
+    return (await res.json()) as HealthResponse;
   } catch {
     return { status: "down" };
   }

@@ -1,0 +1,13 @@
+{
+  "buildCommand": "cd backend && pip install -r requirements.txt",
+  "outputDirectory": null,
+  "functions": {
+    "backend/app/main.py": {
+      "runtime": "python3.12",
+      "maxDuration": 300
+    }
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/backend/app/main.py" }
+  ]
+}
