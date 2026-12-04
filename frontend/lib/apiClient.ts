@@ -13,7 +13,10 @@ import type {
   AuthOkResponse,
   ApiFieldValidationError,
   AccountantOrgSummary,
+  AuditEventItem,
+  DemoSeedResponse,
   ExtractedInvoiceFields,
+  FilingSimulationResponse,
   Gstr2bReconcileResponse,
   HealthResponse,
   ImageAnalysisResponse,
@@ -589,6 +592,32 @@ class ApiClient {
   readonly accountant = {
     overview: (): Promise<AccountantOrgSummary[]> =>
       this.request<AccountantOrgSummary[]>("/accountant/overview"),
+  };
+
+  readonly filings = {
+    simulate: (orgId: string): Promise<FilingSimulationResponse> => {
+      const query = new URLSearchParams({ org_id: orgId });
+      return this.request<FilingSimulationResponse>(
+        `/filings/simulate?${query.toString()}`,
+        { method: "POST" },
+      );
+    },
+  };
+
+  readonly audit = {
+    list: (orgId: string): Promise<AuditEventItem[]> => {
+      const query = new URLSearchParams({ org_id: orgId });
+      return this.request<AuditEventItem[]>(`/audit-events?${query.toString()}`);
+    },
+  };
+
+  readonly demo = {
+    seed: (orgId: string): Promise<DemoSeedResponse> => {
+      const query = new URLSearchParams({ org_id: orgId });
+      return this.request<DemoSeedResponse>(`/demo/seed?${query.toString()}`, {
+        method: "POST",
+      });
+    },
   };
 
   // -------------------------------------------------------------------------

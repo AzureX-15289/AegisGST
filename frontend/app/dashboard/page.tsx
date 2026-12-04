@@ -60,6 +60,9 @@ export default function DashboardPage() {
   const [ledger, setLedger] = useState<LeakLedgerResponse | null>(null);
   const [ledgerLoading, setLedgerLoading] = useState(true);
   const [ledgerError, setLedgerError] = useState<string | null>(null);
+  const [demoSeedLoading, setDemoSeedLoading] = useState(false);
+  const [demoSeedError, setDemoSeedError] = useState<string | null>(null);
+  const [demoSeedMessage, setDemoSeedMessage] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [reconciliationOpen, setReconciliationOpen] = useState(false);
   const [reconciliationFile, setReconciliationFile] = useState<File | null>(null);
@@ -140,6 +143,33 @@ export default function DashboardPage() {
       setError(getErrorMessage(logoutError, "Unable to log out. Please try again."));
     } finally {
       setLoggingOut(false);
+    }
+  }
+
+  async function handleDemoSeed() {
+    if (!currentOrg || demoSeedLoading) return;
+    setDemoSeedError(null);
+    setDemoSeedMessage(null);
+    setDemoSeedLoading(true);
+    try {
+      const result = await api.demo.seed(currentOrg.org_id);
+      setDemoSeedMessage(
+        result.seeded
+          ? "Sample MSME data loaded."
+          : "Sample MSME data was already loaded; no duplicates were created.",
+      );
+      await refreshLedger();
+    } catch (requestError) {
+      if (requestError instanceof ApiError && requestError.isUnauthorized()) {
+        await refresh();
+        router.replace("/login");
+        return;
+      }
+      setDemoSeedError(
+        getErrorMessage(requestError, "Unable to load sample MSME data."),
+      );
+    } finally {
+      setDemoSeedLoading(false);
     }
   }
 
@@ -254,6 +284,8 @@ export default function DashboardPage() {
                     setLedger(null);
                     setLedgerError(null);
                     setLedgerLoading(true);
+                    setDemoSeedError(null);
+                    setDemoSeedMessage(null);
                     setCurrentOrg(event.target.value);
                   }}
                   className="rounded-md border border-gray-300 bg-white px-3 py-2"
@@ -341,6 +373,12 @@ export default function DashboardPage() {
               onRetry={() => void refreshLedger()}
             />
           )}
+          {demoSeedError && (
+            <ErrorBanner
+              message={demoSeedError}
+              onDismiss={() => setDemoSeedError(null)}
+            />
+          )}
 
           <Card
             title="Leak Ledger™"
@@ -362,10 +400,37 @@ export default function DashboardPage() {
               <p className="py-6 text-center text-sm text-gray-600">
                 Ledger data is unavailable. Use the error message above to retry.
               </p>
-            ) : ledger.items.length === 0 ? (
-              <p className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm font-medium text-green-800">
-                No open compliance issues found for this organization.
-              </p>
+            ) : ledger.active_issues_count === 0 ? (
+              <div className="space-y-4">
+                <p className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm font-medium text-green-800">
+                  No open compliance issues found for this organization.
+                </p>
+                {canReconcile && (
+                  <div className="flex flex-col items-start gap-3 rounded-xl border border-blue-100 bg-blue-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="font-semibold text-blue-950">
+                        Explore a realistic MSME example
+                      </p>
+                      <p className="mt-1 text-sm text-blue-800">
+                        Load sample invoices, compliance flags, supplier trust,
+                        and a notice.
+                      </p>
+                      {demoSeedMessage && (
+                        <p role="status" className="mt-2 text-sm text-green-800">
+                          {demoSeedMessage}
+                        </p>
+                      )}
+                    </div>
+                    <Button
+                      type="button"
+                      loading={demoSeedLoading}
+                      onClick={() => void handleDemoSeed()}
+                    >
+                      Load Sample MSME Data
+                    </Button>
+                  </div>
+                )}
+              </div>
             ) : (
               <ol className="space-y-3">
                 {ledger.items.map((item, index) => (

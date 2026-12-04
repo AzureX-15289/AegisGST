@@ -9,7 +9,20 @@ import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { ApiError, api } from "@/lib/apiClient";
 import { formatRupees } from "@/lib/formatters";
 import { useAuth } from "@/lib/authContext";
-import type { LeakLedgerResponse } from "@/types/contracts";
+import type {
+  AuditEventItem,
+  FilingSimulationResponse,
+  LeakLedgerResponse,
+} from "@/types/contracts";
+
+function formatAuditTimestamp(value: string, locale: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(date);
+}
 
 export default function PackPage() {
   const router = useRouter();
@@ -25,13 +38,28 @@ export default function PackPage() {
   const [ledger, setLedger] = useState<LeakLedgerResponse | null>(null);
   const [ledgerLoading, setLedgerLoading] = useState(true);
   const [ledgerError, setLedgerError] = useState<string | null>(null);
+  const [auditEvents, setAuditEvents] = useState<AuditEventItem[]>([]);
+  const [auditLoading, setAuditLoading] = useState(true);
+  const [auditError, setAuditError] = useState<string | null>(null);
+  const [loadedAuditOrgId, setLoadedAuditOrgId] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [filingReceipt, setFilingReceipt] = useState<{
+    orgId: string;
+    response: FilingSimulationResponse;
+  } | null>(null);
+  const [filingError, setFilingError] = useState<string | null>(null);
+  const [filingLoading, setFilingLoading] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
+  const [auditReloadToken, setAuditReloadToken] = useState(0);
   const [loadedOrgId, setLoadedOrgId] = useState<string | null>(null);
   const exposureLoading =
     ledgerLoading || loadedOrgId !== currentOrg?.org_id;
+  const auditListLoading =
+    auditLoading || loadedAuditOrgId !== currentOrg?.org_id;
+  const canSimulateFiling =
+    currentOrg?.role === "owner" || currentOrg?.role === "accountant";
 
   useEffect(() => {
     if (authLoading) return;
@@ -77,6 +105,41 @@ export default function PackPage() {
     };
   }, [authLoading, currentOrg, refresh, reloadToken, router, user]);
 
+  useEffect(() => {
+    if (authLoading || !user || !currentOrg) return;
+    let active = true;
+    api.audit
+      .list(currentOrg.org_id)
+      .then((events) => {
+        if (active) {
+          setAuditEvents(events);
+          setAuditError(null);
+          setLoadedAuditOrgId(currentOrg.org_id);
+        }
+      })
+      .catch(async (requestError: unknown) => {
+        if (!active) return;
+        setLoadedAuditOrgId(currentOrg.org_id);
+        if (requestError instanceof ApiError && requestError.isUnauthorized()) {
+          await refresh();
+          if (active) router.replace("/login");
+          return;
+        }
+        setAuditError(
+          requestError instanceof Error
+            ? requestError.message
+            : "Unable to load the audit trail.",
+        );
+      })
+      .finally(() => {
+        if (active) setAuditLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [authLoading, currentOrg, auditReloadToken, refresh, router, user]);
+
   async function handleDownload() {
     if (!currentOrg || downloading) return;
     setDownloadError(null);
@@ -101,10 +164,39 @@ export default function PackPage() {
     }
   }
 
+  async function handleSimulateFiling() {
+    if (!currentOrg || !canSimulateFiling || filingLoading) return;
+    setFilingError(null);
+    setFilingLoading(true);
+    try {
+      const response = await api.filings.simulate(currentOrg.org_id);
+      setFilingReceipt({ orgId: currentOrg.org_id, response });
+      setAuditError(null);
+      setAuditLoading(true);
+      setAuditReloadToken((token) => token + 1);
+    } catch (requestError) {
+      if (requestError instanceof ApiError && requestError.isUnauthorized()) {
+        await refresh();
+        router.replace("/login");
+        return;
+      }
+      setFilingError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to simulate GST filing. Please try again.",
+      );
+    } finally {
+      setFilingLoading(false);
+    }
+  }
+
   function retryLedgerLoad() {
     setLedgerError(null);
     setLedgerLoading(true);
+    setAuditError(null);
+    setAuditLoading(true);
     setReloadToken((token) => token + 1);
+    setAuditReloadToken((token) => token + 1);
   }
 
   if (authLoading) {
@@ -157,6 +249,12 @@ export default function PackPage() {
           {t("packReady")}
         </p>
       )}
+      {filingError && (
+        <ErrorBanner
+          message={filingError}
+          onDismiss={() => setFilingError(null)}
+        />
+      )}
 
       <Card title={t("currentExposure")}>
         {exposureLoading ? (
@@ -200,6 +298,111 @@ export default function PackPage() {
       >
         {t("downloadPdf")}
       </Button>
+
+      {canSimulateFiling && (
+        <Button
+          type="button"
+          variant="secondary"
+          loading={filingLoading}
+          onClick={() => void handleSimulateFiling()}
+        >
+          Simulate GST Filing
+        </Button>
+      )}
+
+      {filingReceipt?.orgId === currentOrg.org_id && (
+        <Card title="Simulated filing receipt">
+          <dl className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <dt className="text-sm text-gray-500">Simulated ARN</dt>
+              <dd className="mt-1 break-all font-mono font-semibold text-gray-950">
+                {filingReceipt.response.arn}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-sm text-gray-500">Status</dt>
+              <dd className="mt-1 font-semibold text-gray-950">
+                {filingReceipt.response.status}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-sm text-gray-500">Open flags at filing</dt>
+              <dd className="mt-1 font-semibold text-gray-950">
+                {filingReceipt.response.open_flags_at_filing}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-sm text-gray-500">Filed at</dt>
+              <dd className="mt-1 text-sm text-gray-800">
+                {formatAuditTimestamp(filingReceipt.response.filed_at, locale)}
+              </dd>
+            </div>
+          </dl>
+          <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">
+            {filingReceipt.response.disclaimer}
+          </p>
+        </Card>
+      )}
+
+      {auditError && (
+        <ErrorBanner
+          message={auditError}
+          onDismiss={() => setAuditError(null)}
+          onRetry={retryLedgerLoad}
+        />
+      )}
+
+      <Card
+        title="Append-Only Audit Trail"
+        subtitle="Latest 50 recorded events for this organization."
+      >
+        {auditListLoading ? (
+          <LoadingSpinner label="Loading audit events..." />
+        ) : auditError ? (
+          <p className="text-sm text-gray-600">
+            Audit events are unavailable. Use the error message above to retry.
+          </p>
+        ) : auditEvents.length === 0 ? (
+          <p className="text-sm text-gray-600">
+            No audit events have been recorded for this organization.
+          </p>
+        ) : (
+          <ol className="space-y-3">
+            {auditEvents.map((event) => (
+              <li
+                key={event.id}
+                className="rounded-xl border border-gray-200 p-4"
+              >
+                <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-gray-950">{event.action}</p>
+                    <p className="mt-1 break-all text-sm text-gray-600">
+                      {event.entity_type} · {event.entity_id}
+                    </p>
+                  </div>
+                  <time
+                    dateTime={event.created_at}
+                    className="shrink-0 text-sm text-gray-500"
+                  >
+                    {formatAuditTimestamp(event.created_at, locale)}
+                  </time>
+                </div>
+                <p className="mt-2 break-all text-xs text-gray-500">
+                  Actor: {event.actor_user_id ?? "System"}
+                </p>
+                <details className="mt-3">
+                  <summary className="cursor-pointer text-sm font-medium text-blue-700">
+                    Event metadata
+                  </summary>
+                  <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-gray-50 p-3 text-xs text-gray-700">
+                    {JSON.stringify(event.metadata_json, null, 2)}
+                  </pre>
+                </details>
+              </li>
+            ))}
+          </ol>
+        )}
+      </Card>
     </main>
   );
 }

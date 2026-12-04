@@ -24,11 +24,13 @@ Single source of truth for what exists, what is missing, and the exact order to 
 | `backend/app/gemini.py` | Lazy-loaded invoice and notice extraction client with fallback models and TTL cache. | complete |
 | `backend/app/notices.py` | Membership-guarded notice triage, listing, approval, and audit events. | complete; Backend Layer 4 |
 | `backend/app/packs.py` | Audit-pack PDF generation and accountant organization overview. | complete; Backend Layer 4 |
-| `backend/app/main.py` | FastAPI app, CORS/origin checks, startup rule seeding, and route mounting. | local Layers 3–4 changes; redeploy required |
+| `backend/app/phase5.py` | Simulated GST filing, organization audit history, and idempotent demo data seeding. | complete; Phase 5 |
+| `backend/app/main.py` | FastAPI app, CORS/origin checks, startup rule seeding, and route mounting. | local Layers 3–5 changes; redeploy required |
 | `backend/api/index.py` | Vercel entry point. | complete |
 | `backend/vercel.json` | Function config, `maxDuration: 300`. | complete |
 | `backend/requirements.txt` | Python deps, including pure-Python `fpdf2` PDF generation. | complete |
 | `backend/tests/test_notices_packs.py` | Notice, audit-pack PDF, and accountant overview API tests. | complete |
+| `backend/tests/test_phase5.py` | Filing simulation, audit-event access, and demo-seed API tests. | complete; Phase 5 |
 | `backend/.env.example` | Template. | complete |
 | `backend/.env` | Local env (gitignored). | complete locally |
 | `docker-compose.yml` | Postgres service. | complete |
@@ -48,9 +50,9 @@ and recent audit history; it persists an `AuditPack` and `pack.generated` event.
 The authenticated accountant overview returns active member organizations
 ranked by deterministic Decimal exposure.
 
-Verification: all 28 backend tests pass, including focused notice, PDF, and
-accountant-overview API tests. The lightweight API import smoke test also passes.
-Live deployment is still pending.
+Verification: all 33 backend tests pass, including focused notice, PDF,
+accountant-overview, simulated-filing, audit-event, and demo-seed API tests. The
+lightweight API import smoke test also passes. Live deployment is still pending.
 
 ---
 
@@ -74,16 +76,16 @@ Live deployment is still pending.
 | `frontend/lib/authContext.tsx` | Auth state, cookie-session actions, and delayed cold-start wakeup indicator. | complete |
 | `frontend/lib/i18n.ts` | Locale dictionaries and localized GST glossary for en/hi/kn/ta/mr/te. | complete |
 | `frontend/lib/formatters.ts` | Locale-aware INR/date display helpers; money strings stay strings until formatting. | complete |
-| `frontend/lib/apiClient.ts` | Typed API client with 25-second standard and 60-second multipart timeouts. | complete |
+| `frontend/lib/apiClient.ts` | Cookie-authenticated typed client with bounded timeouts and Phase 5 endpoints. | complete |
 | `frontend/app/page.tsx` | Auth-aware landing page with cold-start session messaging. | complete |
 | `frontend/app/login/page.tsx` | Login form with field validation and cold-start session messaging. | complete |
 | `frontend/app/signup/page.tsx` | Signup form with field validation and cold-start session messaging. | complete |
-| `frontend/app/dashboard/page.tsx` | Protected dashboard with live Leak Ledger and cold-start session messaging. | complete; Frontend Layer 3 |
+| `frontend/app/dashboard/page.tsx` | Protected live Leak Ledger with MSME demo seeding and cold-start messaging. | complete; Frontend Layers 3 and 5 |
 | `frontend/app/upload/page.tsx` | Protected invoice upload with cold-start session messaging. | implemented; live Gemini gate pending |
 | `frontend/app/invoices/page.tsx` | Protected invoice list with risk summaries and cold-start session messaging. | complete; Frontend Layer 2 |
 | `frontend/app/invoices/[id]/page.tsx` | Protected rule review with validation and cold-start session messaging. | complete; Frontend Layer 2 |
 | `frontend/app/notices/page.tsx` | Prioritized notice queue with upload, editable replies, and approval. | complete; Frontend Layer 4 |
-| `frontend/app/pack/page.tsx` | Current exposure, evidence checklist, and audit-pack PDF download. | complete; Frontend Layer 4 |
+| `frontend/app/pack/page.tsx` | Exposure and PDF pack, simulated filing receipt, and append-only audit trail. | complete; Frontend Layers 4 and 5 |
 | `frontend/app/accountant/page.tsx` | Multi-client CA triage queue with organization switching. | complete; Frontend Layer 4 |
 
 Frontend Vercel env vars: `NEXT_PUBLIC_API_URL=https://aegis-gst-backend.vercel.app`
@@ -98,8 +100,8 @@ Live frontend: `https://aegisgst.vercel.app`
 
 | File | Purpose |
 |---|---|
-| `frontend/types/contracts.ts` | Auth, invoice, ledger, supplier trust, notice, and accountant response types. |
-| `frontend/lib/apiClient.ts` | Typed API client with readable validation errors and bounded request timeouts. |
+| `frontend/types/contracts.ts` | Auth, invoice, ledger, supplier trust, notice, accountant, filing, audit, and demo response types. |
+| `frontend/lib/apiClient.ts` | Typed API client with readable validation errors, bounded timeouts, and Phase 5 endpoints. |
 
 ### 3.2 Shared UI primitives
 
@@ -256,8 +258,20 @@ navbar and auth context provide en/hi/kn/ta/mr/te translations and a localized
 GST glossary; canonical rule IDs remain unchanged.
 
 Verification: `npm run lint` and `npm run build` pass. Backend approval
-persistence and all 28 backend tests pass; live browser integration and
+persistence and all 33 backend tests pass; live browser integration and
 deployment are not verified.
+
+### Phase 5 — Simulated filing, audit history, and MSME demo data
+
+Progress: implemented locally. The dashboard offers owners/accountants an
+idempotent "Load Sample MSME Data" action when the Leak Ledger has no open
+issues; the seeded invoices produce deterministic flags totaling ₹34,500.00,
+with supplier trust data and a sample ASMT-10 notice. The pack page can
+simulate a filing, display its ARN and GSP disclaimer, and list the latest 50
+organization-scoped audit events, refreshing the trail after a simulation.
+
+Verification: all 33 backend tests, `npm run lint`, and `npm run build` pass.
+Live browser integration and deployment are not verified.
 
 ### Step 7 — Push and deploy
 
@@ -316,6 +330,7 @@ Available backend endpoints:
 - `GET /invoices`, `GET /invoices/{id}`, and `PATCH /invoices/{id}/confirm` power Layer 2.
 - `GET /leak-ledger`, `POST /reconcile/gstr2b`, and `GET /suppliers/{gstin}/trust` are implemented in Backend Layer 3.
 - Notice triage, audit-pack generation, and accountant overview APIs power Frontend Layer 4.
+- `POST /filings/simulate`, `GET /audit-events`, and `POST /demo/seed` power Phase 5.
 
 Blocked on backend:
 - `PATCH /orgs/{id}` is not implemented. Layer 4 frontend/backend work is local;

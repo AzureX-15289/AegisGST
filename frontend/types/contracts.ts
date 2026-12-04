@@ -234,6 +234,32 @@ export interface AccountantOrgSummary {
   pending_invoices_count: number;
 }
 
+export interface FilingSimulationResponse {
+  arn: string;
+  status: "simulated_filed";
+  open_flags_at_filing: number;
+  disclaimer: string;
+  filed_at: IsoDateTime;
+}
+
+export interface AuditEventItem {
+  id: Uuid;
+  action: string;
+  entity_type: string;
+  entity_id: Uuid;
+  actor_user_id: Uuid | null;
+  metadata_json: Record<string, unknown>;
+  created_at: IsoDateTime;
+}
+
+export interface DemoSeedResponse {
+  seeded: boolean;
+  invoice_count: number;
+  flag_count: number;
+  total_at_risk: AmountString;
+  sample_notice_exists: boolean;
+}
+
 // ---------------------------------------------------------------------------
 // Health & liveness
 // ---------------------------------------------------------------------------

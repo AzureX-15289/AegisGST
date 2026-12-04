@@ -627,6 +627,72 @@ for GST, ITC, GSTIN, and GSTR-2B. Rule identifiers such as `GST-001` and
 
 ---
 
+## Phase 5 — Simulated filing, audit events, and demo data
+
+### `POST /filings/simulate?org_id={uuid}`
+
+Requires a session cookie and active `owner` or `accountant` membership in the
+organization. This endpoint does not submit a real GST return. It counts the
+organization's open compliance flags and calculates their exposure with
+`Decimal`, then appends a `filing.simulated` audit event containing the total
+and flag count.
+
+Response `200`:
+
+```json
+{
+  "arn": "SIM-ARN-20261204-A1B2C3",
+  "status": "simulated_filed",
+  "open_flags_at_filing": 2,
+  "disclaimer": "Simulated filing only. Real GST filing requires GSP licensing.",
+  "filed_at": "2026-12-04T15:36:00+00:00"
+}
+```
+
+The generated ARN is a simulation receipt only; no filing is sent to GSTN or a
+GSP.
+
+### `GET /audit-events?org_id={uuid}`
+
+Requires an active organization membership. Returns the latest 50 audit events
+for that organization, newest first. Each row includes `id`, `action`,
+`entity_type`, `entity_id`, nullable `actor_user_id`, `metadata_json`, and
+`created_at`. Events from other organizations are never included.
+
+### `POST /demo/seed?org_id={uuid}`
+
+Requires a session cookie and active `owner` or `accountant` membership. Seeds
+two confirmed sample invoices and their versioned deterministic compliance
+flags, with total exposure exactly `"34500.00"`. It also upserts supplier and
+trust records for Sharma Steel, and adds a sample `ASMT-10` notice when the
+sample notice is not already present. The Sharma Steel GSTIN
+`27AABCS1234F1Z5` is synthetic and intentionally demonstrates GSTIN checksum
+validation; it should not be treated as a real supplier.
+
+Response `200`:
+
+```json
+{
+  "seeded": true,
+  "invoice_count": 2,
+  "flag_count": 4,
+  "total_at_risk": "34500.00",
+  "sample_notice_exists": true
+}
+```
+
+Seeding is idempotent per organization. A repeat returns `seeded: false` and
+does not create duplicate invoices, flags, notices, or audit events. The first
+seed appends `demo.seeded` after the invoice evaluation events.
+
+## Frontend Phase 5 integration
+
+`api.filings.simulate(orgId)` runs the simulation, `api.audit.list(orgId)`
+loads the organization's latest 50 audit events, and `api.demo.seed(orgId)`
+loads the sample MSME data. The dashboard offers the demo action to owners and
+accountants when the Leak Ledger has no open issues. The audit-pack page shows
+the simulated filing receipt and refreshes the audit trail after a simulation.
+
 ### Deterministic compliance rules
 
 The backend seeds these rules at startup. Every generated flag includes its rule

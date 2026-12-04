@@ -11,12 +11,12 @@ Page-by-page sitemap, what each page calls, and the shared UI + auth primitives 
 | `/` | optional | Landing. Logged in → "Hi, email + org list"; logged out → Log in / Sign up buttons. | `GET /auth/me` |
 | `/login` | no | Login form. | `POST /auth/login` |
 | `/signup` | no | Signup form. | `POST /auth/signup` |
-| `/dashboard` | yes | Owner home with current org, live Leak Ledger, upload CTA, and GSTR-2B reconciliation. | `GET /auth/me`, `GET /leak-ledger`, `POST /reconcile/gstr2b` |
+| `/dashboard` | yes | Owner home with live Leak Ledger, upload and reconciliation actions, and one-click MSME demo data when no issues are open. | `GET /auth/me`, `GET /leak-ledger`, `POST /reconcile/gstr2b`, `POST /demo/seed` |
 | `/upload` | yes | Upload a bill + review extracted fields side-by-side with the image. | `POST /documents/upload?org_id=` |
 | `/invoices` | yes | List of invoices for the current org. | `GET /invoices?org_id=` (planned) |
 | `/invoices/[id]` | yes | Invoice detail with confidence-highlighted fields. | `GET /invoices/{id}` (planned) |
 | `/notices` | yes | Prioritized notices, deadlines, editable reply drafts, and approval. | `GET /notices?org_id=`, `POST /notices/upload`, `PATCH /notices/{id}/approve` |
-| `/pack` | yes | Current exposure, evidence checklist, and PDF download. | `GET /leak-ledger`, `POST /packs/generate` |
+| `/pack` | yes | Current exposure, evidence checklist, PDF download, simulated filing receipt, and append-only audit trail. | `GET /leak-ledger`, `POST /packs/generate`, `POST /filings/simulate`, `GET /audit-events` |
 | `/settings` | yes | Org settings. | `PATCH /orgs/{org_id}` (planned) |
 | `/accountant` | yes | Multi-client CA triage queue ranked by exposure. | `GET /accountant/overview` |
 
@@ -195,6 +195,7 @@ Behavior: red banner, dismiss button, optional "Try again" that calls `onRetry`.
   - Org card: `org_name` + `role` badge.
   - Live Leak Ledger with at-risk total, prioritized compliance findings, and supplier trust scores.
   - "Upload a bill" link to `/upload`, "View invoices" link to `/invoices`, and GSTR-2B reconciliation for owners and accountants.
+- When the ledger has no open issues, owners and accountants can load the idempotent sample MSME invoices, deterministic flags, supplier trust, and notice; refresh the ledger after seeding.
 - Actions: "Log out" button.
 
 ### `/invoices/[id]`
@@ -226,6 +227,18 @@ Behavior: red banner, dismiss button, optional "Try again" that calls `onRetry`.
 - Invoice pages are implemented under Frontend Layer 2. The notice triage,
   audit-pack, and accountant overview workflows are implemented under Frontend
   Layer 4. `/settings` still awaits a backend organization-settings endpoint.
+
+### Phase 5 — Demo data, simulated filing, and audit history
+
+- The dashboard offers "Load Sample MSME Data" to owners/accountants only when
+  the Leak Ledger has no open issues. It refreshes the ledger after the
+  idempotent seed request and reports request errors visibly.
+- The pack page provides "Simulate GST Filing" for owners/accountants. Show the
+  returned ARN, open-flag count, filing timestamp, and the GSP-licensing
+  disclaimer; this is a simulation and never submits a real return.
+- The pack page lists the latest 50 organization-scoped audit events in
+  descending time order, including actor, entity, and expandable JSON metadata.
+  Refresh the list after simulated filing so the appended event is visible.
 
 ---
 
