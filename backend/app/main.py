@@ -16,6 +16,7 @@ from app import models as _models  # noqa: F401
 from app.auth import router as auth_router
 from app.documents import router as documents_router
 from app.invoices import router as invoices_router
+from app.ledger import router as ledger_router
 from app.rules_engine import seed_rules
 
 
@@ -65,6 +66,7 @@ Base.metadata.create_all(bind=engine)
 app.include_router(auth_router)
 app.include_router(documents_router)
 app.include_router(invoices_router)
+app.include_router(ledger_router)
 
 @app.get("/health")
 def health():

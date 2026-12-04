@@ -11,16 +11,17 @@ Single source of truth for what exists, what is missing, and the exact order to 
 |---|---|---|
 | `backend/app/__init__.py` | Loads `.env` on package import. | complete |
 | `backend/app/db.py` | `engine`, `SessionLocal`, `Base`, `get_db()`. | complete |
-| `backend/app/models.py` | Auth, organization, document, invoice, rule, compliance flag, and audit models. | complete |
+| `backend/app/models.py` | Auth, organization, document, invoice, supplier, trust, rule, flag, and audit models. | complete |
 | `backend/app/schemas.py` | Pydantic schemas. | complete |
 | `backend/app/security.py` | Argon2id hashing, session tokens. | complete |
 | `backend/app/deps.py` | `current_user`, `require_role`. | complete |
 | `backend/app/auth.py` | `/auth/*` endpoints, cookie handling. | complete |
-| `backend/app/documents.py` | `POST /documents/upload` with dedup. | complete |
-| `backend/app/rules_engine.py` | Versioned deterministic GST/E-way rules and invoice evaluation. | complete |
+| `backend/app/documents.py` | `POST /documents/upload` with dedup; Pillow loads only for image processing. | complete |
+| `backend/app/rules_engine.py` | Versioned GST/E-way/reconciliation rules and invoice evaluation. | complete |
 | `backend/app/invoices.py` | Membership-guarded invoice list, detail, and confirmation APIs. | complete |
-| `backend/app/gemini.py` | Extraction with fallback models, TTL cache. | complete |
-| `backend/app/main.py` | FastAPI app, CORS/origin checks, startup rule seeding, and route mounting. | local changes verified; not redeployed |
+| `backend/app/ledger.py` | Leak Ledger, GSTR-2B reconciliation, and supplier trust APIs. | complete |
+| `backend/app/gemini.py` | Lazy-loaded extraction client with fallback models and TTL cache. | complete |
+| `backend/app/main.py` | FastAPI app, CORS/origin checks, startup rule seeding, and route mounting. | local Layer 3 changes; redeploy required |
 | `backend/api/index.py` | Vercel entry point. | complete |
 | `backend/vercel.json` | Function config, `maxDuration: 300`. | complete |
 | `backend/requirements.txt` | Python deps. | complete |
@@ -29,9 +30,9 @@ Single source of truth for what exists, what is missing, and the exact order to 
 | `docker-compose.yml` | Postgres service. | complete |
 
 Live backend: `https://aegis-gst-backend.vercel.app`
-Health: `curl.exe https://aegis-gst-backend.vercel.app/health` → `{"status":"ok","db":"ok"}`
+Last observed health check returned Vercel `FUNCTION_INVOCATION_FAILED`; runtime logs identified production `AUTH_PEPPER` startup validation failure. Verify after updating the Vercel environment and redeploying.
 
-Vercel backend env vars: `DATABASE_URL`, `GEMINI_API_KEY`, `AUTH_PEPPER`, `PYTHON_VERSION=3.12`, `ENVIRONMENT=production`, `EXTRACTION_CACHE_TTL_DAYS` (optional, default 60). Sessions use cryptographically random opaque tokens stored as hashes; no `SESSION_SECRET` is used.
+Vercel backend env vars: `DATABASE_URL`, `GEMINI_API_KEY`, a valid unique `AUTH_PEPPER`, `PYTHON_VERSION=3.12`, `ENVIRONMENT=production`, `EXTRACTION_CACHE_TTL_DAYS` (optional, default 60). Sessions use cryptographically random opaque tokens stored as hashes; no `SESSION_SECRET` is used.
 
 ---
 
@@ -42,22 +43,23 @@ Vercel backend env vars: `DATABASE_URL`, `GEMINI_API_KEY`, `AUTH_PEPPER`, `PYTHO
 | `frontend/package.json` | Next.js 16, TypeScript, Tailwind. | complete |
 | `frontend/next.config.ts` | `cacheComponents: false`, `partialPrefetching: false`. | complete |
 | `frontend/.env.local` | `NEXT_PUBLIC_API_URL=http://localhost:8000`. | complete locally |
-| `frontend/app/layout.tsx` | Root layout with `AuthProvider` mounted. | complete |
-| `frontend/app/globals.css` | Tailwind entry. | complete |
+| `frontend/app/layout.tsx` | Root layout renders page children inside `AuthProvider`. | complete |
+| `frontend/app/globals.css` | Tailwind entry with fixed light background and foreground. | complete |
 | `frontend/components/ui/Button.tsx` | Button with variants + loading state. | complete |
 | `frontend/components/ui/Input.tsx` | Labeled input with error/hint. | complete |
 | `frontend/components/ui/Card.tsx` | Card container with title/subtitle/actions. | complete |
 | `frontend/components/ui/Modal.tsx` | Accessible modal. | complete |
 | `frontend/components/ui/LoadingSpinner.tsx` | Spinner with optional label. | complete |
 | `frontend/components/ui/ErrorBanner.tsx` | Dismissible error banner. | complete |
-| `frontend/lib/authContext.tsx` | Auth state and cookie-session actions. | complete |
-| `frontend/app/page.tsx` | Auth-aware landing page. | complete |
-| `frontend/app/login/page.tsx` | Login form using `apiClient`. | complete |
-| `frontend/app/signup/page.tsx` | Signup form using `apiClient`. | complete |
-| `frontend/app/dashboard/page.tsx` | Protected dashboard with upload and invoice actions. | complete |
-| `frontend/app/upload/page.tsx` | Protected invoice upload and extraction review. | implemented; live Gemini gate pending |
-| `frontend/app/invoices/page.tsx` | Protected invoice list with status filters and risk summaries. | complete; Frontend Layer 2 |
-| `frontend/app/invoices/[id]/page.tsx` | Protected rule review and invoice confirmation form. | complete; Frontend Layer 2 |
+| `frontend/lib/authContext.tsx` | Auth state, cookie-session actions, and delayed cold-start wakeup indicator. | complete |
+| `frontend/lib/apiClient.ts` | Typed API client with 25-second standard and 60-second multipart timeouts. | complete |
+| `frontend/app/page.tsx` | Auth-aware landing page with cold-start session messaging. | complete |
+| `frontend/app/login/page.tsx` | Login form with field validation and cold-start session messaging. | complete |
+| `frontend/app/signup/page.tsx` | Signup form with field validation and cold-start session messaging. | complete |
+| `frontend/app/dashboard/page.tsx` | Protected dashboard with live Leak Ledger and cold-start session messaging. | complete; Frontend Layer 3 |
+| `frontend/app/upload/page.tsx` | Protected invoice upload with cold-start session messaging. | implemented; live Gemini gate pending |
+| `frontend/app/invoices/page.tsx` | Protected invoice list with risk summaries and cold-start session messaging. | complete; Frontend Layer 2 |
+| `frontend/app/invoices/[id]/page.tsx` | Protected rule review with validation and cold-start session messaging. | complete; Frontend Layer 2 |
 
 Frontend Vercel env vars: `NEXT_PUBLIC_API_URL=https://aegis-gst-backend.vercel.app`
 
@@ -71,8 +73,8 @@ Live frontend: `https://aegisgst.vercel.app`
 
 | File | Purpose |
 |---|---|
-| `frontend/types/contracts.ts` | Auth, upload, invoice, and compliance response types. |
-| `frontend/lib/apiClient.ts` | Centralized typed API client, including invoice endpoints. |
+| `frontend/types/contracts.ts` | Auth, upload, invoice, compliance, ledger, reconciliation, and supplier trust response types. |
+| `frontend/lib/apiClient.ts` | Typed API client with readable validation errors and bounded request timeouts. |
 
 ### 3.2 Shared UI primitives
 
@@ -104,7 +106,7 @@ Live frontend: `https://aegisgst.vercel.app`
 
 | File | Purpose | Backend endpoints |
 |---|---|---|
-| `frontend/app/dashboard/page.tsx` | Organization dashboard with upload and invoice links. | `useAuth` |
+| `frontend/app/dashboard/page.tsx` | Organization dashboard with live risk queue and GSTR-2B reconciliation. | `GET /leak-ledger`, `POST /reconcile/gstr2b` |
 | `frontend/app/upload/page.tsx` | Upload + extraction review. | `POST /documents/upload` |
 | `frontend/app/invoices/page.tsx` | Invoice list, status filters, and risk totals. | `GET /invoices` |
 | `frontend/app/invoices/[id]/page.tsx` | Rule flags and corrected-field confirmation. | `GET /invoices/{id}`, `PATCH /invoices/{id}/confirm` |
@@ -143,7 +145,7 @@ Gate: build succeeds; each primitive imports cleanly.
 
 Gate: landing renders; network tab shows `GET /auth/me` returning 200 (logged in) or 401 (logged out).
 
-Progress: the provider is mounted, the landing renders, and the browser receives `401` from the local API when signed out. The login/signup forms and root page now use `apiClient`; no application page makes a raw `fetch()` call.
+Progress: the provider is mounted and the login/signup forms and root page use `apiClient`; no application page makes a raw `fetch()` call. Standard API calls time out after 25 seconds and multipart calls after 60 seconds; auth loading displays a wake-up message after 3 seconds. `refresh()` always clears loading in `finally` after success, 401, network error, or timeout.
 
 ### Step 4 — Refactor existing pages
 
@@ -167,7 +169,7 @@ Progress: browser signup, login, reload/session persistence, logout, and protect
 
 Gate: dashboard reachable after login.
 
-Progress: the authenticated dashboard displays the current org and role, has upload and invoice actions, and includes the Leak Ledger placeholder. The upload CTA navigates to `/upload`; multiple-org selection and owner/accountant permissions are supported. Invoice history links to the implemented `/invoices` route.
+Progress: the authenticated dashboard displays the current organization and role, supports organization switching, and links to invoice review. The live Leak Ledger and GSTR-2B reconciliation flow are implemented under Frontend Layer 3. Protected pages show a redirect spinner instead of returning a blank page when the session is absent.
 
 ### Step 6 — Upload page
 
@@ -189,6 +191,32 @@ Progress: upload validation, local preview, org-aware access, confidence review,
 Progress: complete. The protected invoice list supports All, Pending review, and Confirmed filters and displays totals, open flag counts, and amount at risk. Invoice detail shows versioned rule citations and confidence-highlighted editable fields; owner/accountant confirmation re-evaluates rules and refreshes the displayed flags. Typed API methods and the wire contract cover `GET /invoices`, `GET /invoices/{id}`, and `PATCH /invoices/{id}/confirm`. Monetary form values remain strings and are parsed only for display.
 
 Verification: frontend production build and lint pass; invoice API response shapes are covered by backend tests. Live deployment and browser integration against production are not verified.
+
+### Frontend Layer 3 — Live Leak Ledger and GSTR-2B reconciliation
+
+Progress: complete locally. The typed API client supports loading the
+organization's Leak Ledger, uploading a GSTR-2B CSV as multipart field `file`,
+and retrieving supplier trust details. The dashboard shows an Indian-numbered
+at-risk summary, ranked compliance findings with rule citations and supplier
+trust scores, a review link per invoice, and a reconciliation modal with
+matched/missing/mismatch/new-flag results. Successful reconciliation refreshes
+the ledger. Only owners and accountants see the upload and reconciliation
+actions; the API still enforces role permissions.
+
+Verification: `npm run lint` and `npm run build` pass. Live browser/API
+integration is not verified: the backend's last observed health check returned
+Vercel `FUNCTION_INVOCATION_FAILED` due to production `AUTH_PEPPER` validation.
+Restore the backend health and redeploy before claiming the production flow
+works.
+
+### Validation feedback
+
+Progress: complete locally. The API client converts all FastAPI 422 issues into
+plain-language messages, keeps field-to-message mappings for inline form
+feedback, and avoids exposing internal request paths. Login, signup, invoice
+confirmation, upload, and reconciliation surfaces show readable validation
+feedback. Known invoice field length and amount-format limits are checked before
+confirmation is sent.
 
 ### Step 7 — Push and deploy
 
@@ -229,10 +257,12 @@ Gate: routes exist; nothing regresses.
 
 ## 6. Current state summary
 
-Working today (verify before adding):
-- Backend health: `https://aegis-gst-backend.vercel.app/health` → `{"status":"ok","db":"ok"}`
+Previously verified:
 - Backend signup / login / logout / me (via Swagger)
 - Backend upload + extraction (via Swagger, once Gemini succeeds)
+
+Currently blocked:
+- The last observed backend health check at `https://aegis-gst-backend.vercel.app/health` returned Vercel `FUNCTION_INVOCATION_FAILED`; runtime logs identified production `AUTH_PEPPER` startup validation failure.
 
 Not yet verified or implemented:
 - Valid invoice extraction against Gemini has not been exercised from the browser.
@@ -240,7 +270,8 @@ Not yet verified or implemented:
 - The frontend/backend changes in this worktree have not been deployed.
 
 Available backend endpoints:
-- `GET /invoices`, `GET /invoices/{id}`, and `PATCH /invoices/{id}/confirm` power Frontend Layer 2.
+- `GET /invoices`, `GET /invoices/{id}`, and `PATCH /invoices/{id}/confirm` power Layer 2.
+- `GET /leak-ledger`, `POST /reconcile/gstr2b`, and `GET /suppliers/{gstin}/trust` are implemented in Backend Layer 3.
 
 Blocked on backend:
-- `GET /notices`, `POST /packs/generate`, `PATCH /orgs/{id}`, and `GET /leak-ledger` are not implemented.
+- `GET /notices`, `POST /packs/generate`, and `PATCH /orgs/{id}` are not implemented.

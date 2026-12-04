@@ -166,6 +166,44 @@ export interface InvoiceDetailResponse {
   document_url?: string | null;
 }
 
+export interface LeakLedgerItem {
+  flag_id: Uuid;
+  invoice_id: Uuid;
+  vendor_name: string | null;
+  vendor_gstin: string | null;
+  supplier_trust_score: number | null;
+  invoice_no: string | null;
+  category: string;
+  rule_id: string;
+  rule_version: string;
+  amount_at_risk: AmountString;
+  explanation: string;
+  created_at: IsoDateTime;
+}
+
+export interface LeakLedgerResponse {
+  total_at_risk: AmountString;
+  active_issues_count: number;
+  items: LeakLedgerItem[];
+}
+
+export interface Gstr2bReconcileResponse {
+  matched_count: number;
+  missing_count: number;
+  mismatch_count: number;
+  new_flags_created: number;
+}
+
+export interface SupplierTrustResponse {
+  gstin: string;
+  legal_name: string | null;
+  score: number;
+  mismatch_count: number;
+  delayed_filings: number;
+  businesses_affected: number;
+  updated_at: IsoDateTime;
+}
+
 // ---------------------------------------------------------------------------
 // Health & liveness
 // ---------------------------------------------------------------------------
@@ -196,6 +234,12 @@ export interface ApiErrorBodyValidation {
     input?: unknown;
     ctx?: Record<string, unknown>;
   }>;
+}
+
+export interface ApiFieldValidationError {
+  field: string;
+  label: string;
+  message: string;
 }
 
 export type ApiErrorBody = ApiErrorBodySimple | ApiErrorBodyValidation;

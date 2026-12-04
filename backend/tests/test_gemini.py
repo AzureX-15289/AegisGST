@@ -1,6 +1,10 @@
 import json
+import os
+import subprocess
+import sys
 import unittest
 from decimal import Decimal
+from pathlib import Path
 
 from app.gemini import _parse, _to_decimal
 
@@ -30,6 +34,26 @@ class GeminiParsingTests(unittest.TestCase):
     def test_non_finite_amounts_are_ignored(self):
         self.assertIsNone(_to_decimal("NaN"))
         self.assertIsNone(_to_decimal("Infinity"))
+
+    def test_api_import_defers_vision_dependencies(self):
+        backend_dir = Path(__file__).resolve().parents[1]
+        environment = os.environ.copy()
+        environment["DATABASE_URL"] = "sqlite://"
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import sys; import app.main; "
+                "assert 'PIL' not in sys.modules; "
+                "assert 'google.genai' not in sys.modules",
+            ],
+            cwd=backend_dir,
+            env=environment,
+            capture_output=True,
+            text=True,
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__ == "__main__":

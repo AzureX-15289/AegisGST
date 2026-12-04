@@ -12,10 +12,16 @@ import { useAuth } from "@/lib/authContext";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { user, loading: authLoading, refresh } = useAuth();
+  const {
+    user,
+    loading: authLoading,
+    slowWakeup,
+    refresh,
+  } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -25,9 +31,26 @@ export default function LoginPage() {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
+    setFieldErrors({});
+    const errors: Record<string, string> = {};
+    const emailInput = event.currentTarget.elements.namedItem("email");
+    if (!email.trim()) {
+      errors.email = "Enter your email address.";
+    } else if (
+      emailInput instanceof HTMLInputElement &&
+      emailInput.validity.typeMismatch
+    ) {
+      errors.email = "Enter a valid email address.";
+    }
+    if (!password) errors.password = "Enter your password.";
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      setError("Please correct the highlighted fields.");
+      return;
+    }
     setSubmitting(true);
     try {
-      await api.auth.login({ email, password });
+      await api.auth.login({ email: email.trim(), password });
       if (!(await refresh())) {
         setError("Login succeeded, but the session could not be verified. Please retry.");
         return;
@@ -36,6 +59,9 @@ export default function LoginPage() {
     } catch (requestError) {
       if (requestError instanceof ApiError && requestError.isUnauthorized()) {
         setError("Invalid email or password.");
+      } else if (requestError instanceof ApiError && requestError.isValidation()) {
+        setFieldErrors(requestError.fieldErrors);
+        setError(requestError.message);
       } else {
         setError(
           requestError instanceof Error
@@ -51,30 +77,58 @@ export default function LoginPage() {
   if (authLoading || user) {
     return (
       <main className="flex min-h-[50vh] items-center justify-center p-8">
-        <LoadingSpinner label={user ? "Redirecting..." : "Checking your session..."} />
+        <LoadingSpinner
+          label={
+            user
+              ? "Redirecting..."
+              : slowWakeup
+                ? "Waking up compliance server (first load takes ~15s)..."
+                : "Checking your session..."
+          }
+        />
       </main>
     );
+  }
+
+  function clearFieldError(field: string) {
+    setFieldErrors((current) => {
+      if (!(field in current)) return current;
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
   }
 
   return (
     <main className="mx-auto w-full max-w-md p-6 py-12 md:p-8">
       <Card title="Log in" subtitle="Access your AegisGST account.">
-        <form onSubmit={submit} className="space-y-4">
+        <form noValidate onSubmit={submit} className="space-y-4">
           <Input
             label="Email"
+            name="email"
             type="email"
             autoComplete="email"
             required
+            error={fieldErrors.email}
             value={email}
-            onChange={(event) => setEmail(event.target.value)}
+            onChange={(event) => {
+              setEmail(event.target.value);
+              clearFieldError("email");
+            }}
           />
           <Input
             label="Password"
+            name="password"
             type="password"
             autoComplete="current-password"
             required
+            maxLength={1024}
+            error={fieldErrors.password}
             value={password}
-            onChange={(event) => setPassword(event.target.value)}
+            onChange={(event) => {
+              setPassword(event.target.value);
+              clearFieldError("password");
+            }}
           />
           {error && (
             <p className="text-sm text-red-700" role="alert">

@@ -18,6 +18,7 @@ interface AuthContextValue {
   memberships: MeMembership[];
   currentOrg: MeMembership | null;
   loading: boolean;
+  slowWakeup: boolean;
   refresh: () => Promise<boolean>;
   setCurrentOrg: (orgId: Uuid) => void;
   logout: () => Promise<void>;
@@ -30,6 +31,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [memberships, setMemberships] = useState<MeMembership[]>([]);
   const [currentOrgId, setCurrentOrgId] = useState<Uuid | null>(null);
   const [loading, setLoading] = useState(true);
+  const [slowWakeup, setSlowWakeup] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const applyAccount = useCallback((me: Awaited<ReturnType<typeof api.auth.me>>) => {
@@ -58,22 +60,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const loadAccount = useCallback(async () => {
+  const refresh = useCallback(async () => {
+    setSlowWakeup(false);
+    setLoading(true);
     try {
-      applyAccount(await api.auth.me());
+      const me = await api.auth.me();
+      applyAccount(me);
       return true;
     } catch (requestError) {
       clearAccount(requestError);
       return false;
     } finally {
+      setSlowWakeup(false);
       setLoading(false);
     }
   }, [applyAccount, clearAccount]);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    return loadAccount();
-  }, [loadAccount]);
+  useEffect(() => {
+    if (!loading) return;
+
+    const timer = setTimeout(() => setSlowWakeup(true), 3000);
+    return () => clearTimeout(timer);
+  }, [loading]);
 
   useEffect(() => {
     let active = true;
@@ -86,7 +94,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (active) clearAccount(requestError);
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) {
+          setSlowWakeup(false);
+          setLoading(false);
+        }
       });
 
     return () => {
@@ -116,11 +127,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       memberships,
       currentOrg,
       loading,
+      slowWakeup,
       refresh,
       setCurrentOrg,
       logout,
     }),
-    [user, memberships, currentOrg, loading, refresh, setCurrentOrg, logout],
+    [
+      user,
+      memberships,
+      currentOrg,
+      loading,
+      slowWakeup,
+      refresh,
+      setCurrentOrg,
+      logout,
+    ],
   );
 
   return (

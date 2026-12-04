@@ -11,16 +11,20 @@
 import type {
   AuthLogoutResponse,
   AuthOkResponse,
+  ApiFieldValidationError,
   ExtractedInvoiceFields,
+  Gstr2bReconcileResponse,
   HealthResponse,
   ImageAnalysisResponse,
   InvoiceDetailResponse,
   InvoiceStatus,
   InvoiceSummary,
+  LeakLedgerResponse,
   LoginRequest,
   MeResponse,
   RootResponse,
   SignupRequest,
+  SupplierTrustResponse,
 } from "@/types/contracts";
 import type { ApiErrorBody } from "@/types/contracts";
 
@@ -32,6 +36,8 @@ export class ApiError extends Error {
   public readonly status: number;
   public readonly body: ApiErrorBody | null;
   public readonly url: string;
+  public readonly validationErrors: ApiFieldValidationError[];
+  public readonly fieldErrors: Record<string, string>;
 
   constructor(status: number, message: string, body: ApiErrorBody | null, url: string) {
     super(message);
@@ -39,6 +45,16 @@ export class ApiError extends Error {
     this.status = status;
     this.body = body;
     this.url = url;
+    this.validationErrors = getValidationErrors(body);
+    this.fieldErrors = this.validationErrors.reduce<Record<string, string>>(
+      (fieldErrors, issue) => {
+        fieldErrors[issue.field] = fieldErrors[issue.field]
+          ? `${fieldErrors[issue.field]} ${issue.message}`
+          : issue.message;
+        return fieldErrors;
+      },
+      {},
+    );
   }
 
   /** Validation errors (HTTP 422) return an array; other errors return a string. */
@@ -72,11 +88,147 @@ function isValidationBody(body: unknown): body is ApiErrorBody & { detail: unkno
   );
 }
 
+const validationFieldLabels: Record<string, string> = {
+  email: "Email",
+  password: "Password",
+  org_name: "Business name",
+  org_id: "Organization",
+  vendor_name: "Vendor name",
+  vendor_gstin: "Vendor GSTIN",
+  invoice_no: "Invoice number",
+  invoice_date: "Invoice date",
+  taxable: "Taxable amount",
+  cgst: "CGST",
+  sgst: "SGST",
+  igst: "IGST",
+  total: "Total",
+  file: "File",
+};
+
+function getValidationErrors(body: unknown): ApiFieldValidationError[] {
+  if (!isValidationBody(body)) return [];
+
+  return body.detail.flatMap((rawIssue) => {
+    if (typeof rawIssue !== "object" || rawIssue === null) return [];
+    const issue = rawIssue as {
+      loc?: unknown;
+      msg?: unknown;
+      type?: unknown;
+      ctx?: Record<string, unknown>;
+    };
+    if (!Array.isArray(issue.loc) || typeof issue.msg !== "string") return [];
+
+    const location = issue.loc.filter(
+      (part): part is string | number =>
+        (typeof part === "string" || typeof part === "number") &&
+        !["body", "query", "path", "header", "cookie"].includes(String(part)),
+    );
+    const field = location.map(String).join(".") || "request";
+    const fieldName = [...location].reverse().find(
+      (part): part is string => typeof part === "string",
+    );
+    const label = fieldName
+      ? validationFieldLabels[fieldName] ??
+        fieldName
+          .replace(/[_-]+/g, " ")
+          .replace(/\b\w/g, (letter) => letter.toUpperCase())
+      : "Request";
+
+    return [{
+      field,
+      label,
+      message: formatValidationMessage(
+        fieldName ?? "",
+        String(issue.type ?? ""),
+        issue.msg,
+        issue.ctx,
+      ),
+    }];
+  });
+}
+
+function formatValidationMessage(
+  field: string,
+  type: string,
+  rawMessage: string,
+  context?: Record<string, unknown>,
+): string {
+  if (type === "missing") return "This field is required.";
+  if (type === "string_too_long") {
+    const maxLength = context?.max_length;
+    if (field === "vendor_gstin") {
+      return "GSTIN must be 15 characters or fewer.";
+    }
+    return typeof maxLength === "number"
+      ? `Use no more than ${maxLength} characters.`
+      : "This value is too long.";
+  }
+  if (type === "string_too_short") {
+    const minLength = context?.min_length;
+    return typeof minLength === "number"
+      ? `Enter at least ${minLength === 1 ? "one character" : `${minLength} characters`}.`
+      : "This value is too short.";
+  }
+  if (field === "email") return "Enter a valid email address.";
+  if (type === "string_pattern_mismatch" && isAmountField(field)) {
+    return "Enter a valid amount with up to 2 decimal places.";
+  }
+  if (type === "string_pattern_mismatch") {
+    return "Check the format and try again.";
+  }
+  if (type === "string_type") return "Enter this value as text.";
+  if (type === "int_parsing") return "Enter a whole number.";
+  if (type === "float_parsing") return "Enter a valid number.";
+  if (type === "uuid_parsing") return "Choose a valid organization.";
+  if (type === "literal_error" || type === "enum") {
+    return "Choose one of the available options.";
+  }
+  if (type === "json_invalid") {
+    return "We could not read the submitted information. Please check the form and try again.";
+  }
+  if (type === "extra_forbidden") {
+    return "Remove this unexpected field and try again.";
+  }
+  if (
+    type === "model_type" ||
+    type === "model_attributes_type" ||
+    type === "dict_type"
+  ) {
+    return "Check the format of the submitted information.";
+  }
+  if (type === "date_parsing" || type === "datetime_parsing") {
+    return "Enter a valid date.";
+  }
+
+  const message = rawMessage
+    .replace(/^(?:Value error|Assertion error),?\s*/i, "")
+    .replace(/^String should be /i, "Use ")
+    .replace(/^Input should be /i, "Enter ");
+  if (field === "password" && /at least 8 characters/i.test(message)) {
+    return "Use at least 8 characters.";
+  }
+  if (/amount exceeds the supported invoice range/i.test(message)) {
+    return "This amount is outside the supported invoice range.";
+  }
+  if (/not a valid email address/i.test(message)) {
+    return "Enter a valid email address.";
+  }
+  return message || "Check this value and try again.";
+}
+
+function isAmountField(field: string) {
+  return ["taxable", "cgst", "sgst", "igst", "total"].includes(field);
+}
+
 function extractErrorMessage(status: number, body: unknown): string {
   if (isValidationBody(body)) {
-    const first = body.detail[0] as { msg?: string; loc?: unknown[] } | undefined;
-    const loc = Array.isArray(first?.loc) ? first.loc.join(".") : "body";
-    return `Validation error at ${loc}: ${first?.msg ?? "invalid input"}`;
+    const errors = getValidationErrors(body);
+    if (errors.length > 0) {
+      return `Please check the following: ${errors
+        .map((issue) => `${issue.label}: ${issue.message}`)
+        .join(" ")}`;
+    }
+    return "Some information is missing or invalid. Please check the form and try again.";
   }
   if (
     typeof body === "object" &&
@@ -92,6 +244,8 @@ function extractErrorMessage(status: number, body: unknown): string {
 // ---------------------------------------------------------------------------
 // ApiClient
 // ---------------------------------------------------------------------------
+
+const AUTH_SESSION_TIMEOUT_MS = 25_000;
 
 class ApiClient {
   private readonly baseUrl: string;
@@ -121,16 +275,31 @@ class ApiClient {
       body = JSON.stringify(json);
     }
 
-    const res = await fetch(url, {
-      ...requestInit,
-      method: requestInit.method ?? "GET",
-      headers,
-      body,
-      credentials: "include", // required for cookie auth — do not remove
-      cache: "no-store",
-    });
+    const isMultipart =
+      typeof FormData !== "undefined" && init?.body instanceof FormData;
+    const signal =
+      requestInit.signal ??
+      AbortSignal.timeout(isMultipart ? 60_000 : 25_000);
+    let res: Response;
+    let text: string;
+    try {
+      res = await fetch(url, {
+        ...requestInit,
+        method: requestInit.method ?? "GET",
+        headers,
+        body,
+        signal,
+        credentials: "include", // required for cookie auth — do not remove
+        cache: "no-store",
+      });
+      text = await res.text();
+    } catch (requestError) {
+      if (!requestInit.signal && signal.aborted) {
+        throw new Error("The server took too long to respond. Please try again.");
+      }
+      throw requestError;
+    }
 
-    const text = await res.text();
     let parsed: unknown = null;
     if (text) {
       try {
@@ -174,7 +343,27 @@ class ApiClient {
         method: "POST",
       }),
 
-    me: (): Promise<MeResponse> => this.request<MeResponse>("/auth/me"),
+    me: async (): Promise<MeResponse> => {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(
+        () => controller.abort(),
+        AUTH_SESSION_TIMEOUT_MS,
+      );
+      try {
+        return await this.request<MeResponse>("/auth/me", {
+          signal: controller.signal,
+        });
+      } catch (requestError) {
+        if (controller.signal.aborted) {
+          throw new Error(
+            "Checking your session timed out. Make sure the backend is running, then try again.",
+          );
+        }
+        throw requestError;
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    },
   };
 
   // -------------------------------------------------------------------------
@@ -243,6 +432,44 @@ class ApiClient {
         },
       );
     },
+  };
+
+  // -------------------------------------------------------------------------
+  // Leak Ledger and GSTR-2B reconciliation
+  // -------------------------------------------------------------------------
+
+  readonly ledger = {
+    get: (orgId: string): Promise<LeakLedgerResponse> => {
+      const query = new URLSearchParams({ org_id: orgId });
+      return this.request<LeakLedgerResponse>(`/leak-ledger?${query.toString()}`);
+    },
+
+    reconcileGstr2b: (
+      orgId: string,
+      file: File,
+    ): Promise<Gstr2bReconcileResponse> => {
+      const formData = new FormData();
+      formData.append("file", file);
+      const query = new URLSearchParams({ org_id: orgId });
+      return this.request<Gstr2bReconcileResponse>(
+        `/reconcile/gstr2b?${query.toString()}`,
+        {
+          method: "POST",
+          body: formData,
+        },
+      );
+    },
+  };
+
+  // -------------------------------------------------------------------------
+  // Supplier trust
+  // -------------------------------------------------------------------------
+
+  readonly suppliers = {
+    getTrust: (gstin: string): Promise<SupplierTrustResponse> =>
+      this.request<SupplierTrustResponse>(
+        `/suppliers/${encodeURIComponent(gstin)}/trust`,
+      ),
   };
 
   // -------------------------------------------------------------------------

@@ -52,7 +52,13 @@ function InvoiceLink({ invoice }: { invoice: InvoiceSummary }) {
 
 export default function InvoicesPage() {
   const router = useRouter();
-  const { user, currentOrg, loading: authLoading, refresh } = useAuth();
+  const {
+    user,
+    currentOrg,
+    loading: authLoading,
+    slowWakeup,
+    refresh,
+  } = useAuth();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [invoices, setInvoices] = useState<InvoiceSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -119,14 +125,40 @@ export default function InvoicesPage() {
     };
   }, [authLoading, currentOrg, refresh, router, statusFilter, user]);
 
-  if (authLoading || (!user && !error) || (user && !currentOrg)) {
+  if (authLoading) {
+    return (
+      <main className="flex min-h-[50vh] items-center justify-center p-8">
+        <LoadingSpinner
+          label={
+            slowWakeup
+              ? "Waking up compliance server (first load takes ~15s)..."
+              : "Checking your session..."
+          }
+        />
+      </main>
+    );
+  }
+  if (!user) {
+    return (
+      <main className="flex min-h-[50vh] items-center justify-center p-8">
+        <LoadingSpinner label="Redirecting to login..." />
+      </main>
+    );
+  }
+  if (!currentOrg) {
+    return (
+      <main className="flex min-h-[50vh] items-center justify-center p-8">
+        <LoadingSpinner label="Redirecting to your dashboard..." />
+      </main>
+    );
+  }
+  if (loading) {
     return (
       <main className="flex min-h-[50vh] items-center justify-center p-8">
         <LoadingSpinner label="Loading invoices..." />
       </main>
     );
   }
-  if (!user) return null;
 
   return (
     <main className="mx-auto w-full max-w-7xl space-y-6 p-6 py-10 md:p-8">

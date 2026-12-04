@@ -29,6 +29,8 @@ There is NO `/api` prefix. Routes are at the root: `/health`, `/auth/login`, `/d
 
 The frontend `apiClient` always sets `credentials: "include"`. Application pages must use this client rather than calling `fetch()` directly.
 
+The client applies a 25-second timeout to ordinary requests and a 60-second timeout to multipart requests. A caller-provided `AbortSignal` takes precedence. Timeout errors are shown as a retryable, human-readable message.
+
 ---
 
 ## CORS requirements
@@ -69,7 +71,18 @@ For FastAPI validation errors (HTTP 422), `detail` is an array:
 }
 ```
 
-The `apiClient` normalizes both forms into a single `ApiError` with `.status` and `.message`.
+The `apiClient` normalizes both forms into a single `ApiError` with `.status` and a
+human-readable `.message`. For validation responses, `.validationErrors` contains
+every issue as `{ field, label, message }`, and `.fieldErrors` maps field names to
+their readable messages. Technical locations such as `body.vendor_gstin` are not
+shown to users. For example, an overlong GSTIN is presented as:
+
+```text
+Vendor GSTIN: GSTIN must be 15 characters or fewer.
+```
+
+Forms display those messages beside the matching input. Requests that do not have
+a corresponding form still show the complete readable list in their error banner.
 
 Status codes:
 
@@ -417,6 +430,88 @@ has the same shape as the invoice detail endpoint, including the updated `flags`
 
 ---
 
+### `GET /leak-ledger?org_id={uuid}`
+
+Requires a session cookie and active membership in the requested organization.
+Owners, accountants, and reviewers may read the ledger.
+
+Returns all open compliance flags for the organization, sorted by descending
+`amount_at_risk`. Amounts are decimal strings with two fractional digits.
+`supplier_trust_score` is `null` when the invoice has no supplier GSTIN.
+
+```json
+{
+  "total_at_risk": "1800.00",
+  "active_issues_count": 1,
+  "items": [
+    {
+      "flag_id": "flag-uuid",
+      "invoice_id": "invoice-uuid",
+      "vendor_name": "Sharma Steel Pvt Ltd",
+      "vendor_gstin": "27AABCS1234F1Z5",
+      "supplier_trust_score": 88,
+      "invoice_no": "INV-2024-0042",
+      "category": "GST",
+      "rule_id": "GST-001",
+      "rule_version": "2026.1",
+      "amount_at_risk": "1800.00",
+      "explanation": "Supplier GSTIN has an invalid format or checksum.",
+      "created_at": "2026-01-02T10:30:00"
+    }
+  ]
+}
+```
+
+---
+
+### `POST /reconcile/gstr2b?org_id={uuid}`
+
+Requires a session cookie and active owner or accountant membership in the
+requested organization. Send `multipart/form-data` with a `file` field containing
+a CSV. Header matching is case-insensitive and ignores spaces and punctuation.
+Required columns are supplier GSTIN, invoice number, taxable value, and tax
+(alternatively a `total` column representing total tax). Amounts are parsed as
+decimal strings; tax differences of exactly `1.00` are within tolerance.
+
+The endpoint compares pending-review and confirmed invoices by normalized supplier
+GSTIN and invoice number. Every unmatched invoice or tax mismatch creates an open
+`RECON-001` v`2026.1` flag. Re-uploading a reconciliation replaces the previous
+open `RECON-001` flags for the organization’s in-scope invoices. It appends a
+`reconciliation.gstr2b` audit event.
+
+Response `200`:
+
+```json
+{
+  "matched_count": 10,
+  "missing_count": 1,
+  "mismatch_count": 2,
+  "new_flags_created": 3
+}
+```
+
+---
+
+### `GET /suppliers/{gstin}/trust`
+
+Requires a valid session cookie. Returns the supplier’s trust score across all
+organizations represented in invoice records. Returns `404` when no trust score
+has been calculated for the GSTIN.
+
+```json
+{
+  "gstin": "27AABCS1234F1Z5",
+  "legal_name": "Sharma Steel Pvt Ltd",
+  "score": 88,
+  "mismatch_count": 1,
+  "delayed_filings": 0,
+  "businesses_affected": 2,
+  "updated_at": "2026-01-02T10:30:00"
+}
+```
+
+---
+
 ### Deterministic compliance rules
 
 The backend seeds these rules at startup. Every generated flag includes its rule
@@ -429,11 +524,30 @@ identifier and version (`2026.1`); monetary calculations use decimal arithmetic.
 | `GST-003` | GST | `igst > 0` and either `cgst > 0` or `sgst > 0`. | `igst` |
 | `DUP-001` | DUPLICATE | Same supplier GSTIN and invoice number exist on another invoice in the same organization. | `cgst + sgst + igst` |
 | `EWAY-001` | EWAY | `total > 50000.00`. | `0.00` |
+| `RECON-001` | GST | Supplier invoice is missing from GSTR-2B or reported tax differs by more than `1.00`. | `cgst + sgst + igst` |
 
 Each evaluation clears previous open flags for that invoice, stores current flags,
 and appends `invoice.evaluated`. Upload also appends `invoice.extracted`;
-confirmation appends `invoice.confirmed`. Audit events cannot be updated or
-deleted through ORM writes.
+confirmation appends `invoice.confirmed`; GSTR-2B reconciliation appends
+`reconciliation.gstr2b`. Invoice evaluations preserve reconciliation flags until
+the next GSTR-2B reconciliation. Audit events cannot be updated or deleted through
+ORM writes.
+
+---
+
+## Frontend Layer 3 integration
+
+The dashboard uses `api.ledger.get(orgId)` to load the organization-scoped
+Leak Ledger and display the rupee-risk summary, versioned rule citations, and
+supplier trust scores. It uses `api.ledger.reconcileGstr2b(orgId, file)` to
+submit a CSV as multipart field `file`; the browser supplies the multipart
+boundary, and `org_id` remains a query parameter. After reconciliation, the
+dashboard reloads the ledger so newly created flags are visible.
+
+`api.suppliers.getTrust(gstin)` retrieves a supplier's full trust-score details.
+Ledger amounts remain decimal strings in frontend state and are converted only
+when formatted for display. The reconciliation controls are shown to owners and
+accountants; backend authorization remains authoritative.
 
 ---
 

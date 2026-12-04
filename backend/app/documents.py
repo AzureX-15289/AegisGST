@@ -6,7 +6,6 @@ import warnings
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session as DBSession
 
@@ -25,6 +24,8 @@ ALLOWED_MIME_TYPES = {"image/jpeg", "image/jpg", "image/png"}
 
 def _compress_image(image_bytes: bytes) -> bytes:
     """Validate, orient, resize and re-encode a JPEG or PNG as JPEG."""
+    from PIL import Image, ImageOps, UnidentifiedImageError
+
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)

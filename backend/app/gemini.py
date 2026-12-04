@@ -11,22 +11,9 @@ from typing import Any
 from dotenv import load_dotenv
 load_dotenv()
 
-from google import genai
-from google.genai import types
 from sqlalchemy.orm import Session as DBSession
 
-_api_key = os.getenv("GEMINI_API_KEY", "")
-_client = (
-    genai.Client(
-        api_key=_api_key,
-        http_options=types.HttpOptions(
-            api_version="v1beta",
-            timeout=90_000,  # 90s per attempt
-        ),
-    )
-    if _api_key
-    else None
-)
+_client: Any | None = None
 
 MODELS = ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-3.6-flash"]
 
@@ -124,21 +111,26 @@ class ExtractionError(RuntimeError):
     """Raised when the model cannot return a usable invoice extraction."""
 
 
-def _call_gemini(image_bytes: bytes, mime_type: str) -> tuple[str, str]:
+def _call_gemini(
+    image_bytes: bytes,
+    mime_type: str,
+    client: Any,
+    sdk_types: Any,
+) -> tuple[str, str]:
     """Single attempt per model (3 models = 3 attempts max)."""
-    if _client is None:
-        raise RuntimeError("GEMINI_API_KEY is not set")
-
     last_err: Exception | None = None
     overall_start = time.time()
 
     for model in MODELS:
         started = time.time()
         try:
-            response = _client.models.generate_content(
+            response = client.models.generate_content(
                 model=model,
                 contents=[
-                    types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
+                    sdk_types.Part.from_bytes(
+                        data=image_bytes,
+                        mime_type=mime_type,
+                    ),
                     PROMPT,
                 ],
             )
@@ -229,7 +221,23 @@ def extract_invoice(
             db.flush()
 
     try:
-        raw, model = _call_gemini(image_bytes, mime_type)
+        api_key = os.getenv("GEMINI_API_KEY", "")
+        if not api_key:
+            raise RuntimeError("GEMINI_API_KEY is not set")
+
+        from google import genai
+        from google.genai import types
+
+        global _client
+        if _client is None:
+            _client = genai.Client(
+                api_key=api_key,
+                http_options=types.HttpOptions(
+                    api_version="v1beta",
+                    timeout=90_000,
+                ),
+            )
+        raw, model = _call_gemini(image_bytes, mime_type, _client, types)
     except Exception as exc:
         raise ExtractionError(str(exc)) from exc
 

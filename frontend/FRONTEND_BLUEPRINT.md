@@ -11,7 +11,7 @@ Page-by-page sitemap, what each page calls, and the shared UI + auth primitives 
 | `/` | optional | Landing. Logged in → "Hi, email + org list"; logged out → Log in / Sign up buttons. | `GET /auth/me` |
 | `/login` | no | Login form. | `POST /auth/login` |
 | `/signup` | no | Signup form. | `POST /auth/signup` |
-| `/dashboard` | yes | Owner home. Placeholder for Leak Ledger. Current org, "Upload a bill" CTA. | `GET /auth/me` |
+| `/dashboard` | yes | Owner home with current org, live Leak Ledger, upload CTA, and GSTR-2B reconciliation. | `GET /auth/me`, `GET /leak-ledger`, `POST /reconcile/gstr2b` |
 | `/upload` | yes | Upload a bill + review extracted fields side-by-side with the image. | `POST /documents/upload?org_id=` |
 | `/invoices` | yes | List of invoices for the current org. | `GET /invoices?org_id=` (planned) |
 | `/invoices/[id]` | yes | Invoice detail with confidence-highlighted fields. | `GET /invoices/{id}` (planned) |
@@ -36,6 +36,7 @@ interface AuthContextValue {
   memberships: MeMembership[];
   currentOrg: MeMembership | null;      // first membership, or user-selected
   loading: boolean;                     // true while /auth/me is in flight
+  slowWakeup: boolean;                  // true after 3s of session loading
   refresh: () => Promise<boolean>;      // re-fetch /auth/me; false if unauthenticated
   setCurrentOrg: (orgId: Uuid) => void; // switch active org
   logout: () => Promise<void>;          // calls api.auth.logout, clears state
@@ -43,12 +44,14 @@ interface AuthContextValue {
 ```
 
 Behavior:
-1. On mount, calls `api.auth.me()` with `credentials: "include"`.
+1. On mount, calls `api.auth.me()` with `credentials: "include"`. The request times out after 25 seconds so Vercel cold starts up to 20 seconds can complete without leaving the app on a loading spinner indefinitely.
 2. If 200 → sets `user`, `memberships`, picks `memberships[0]` as `currentOrg`, `loading = false`.
 3. If 401 → `user = null`, `loading = false`. Does not throw.
-4. Any other error → global banner (network failure) but no crash.
+4. Any other error or timeout → global banner with a retry action, but no crash or endless loading state.
 5. `logout()` calls `api.auth.logout()`, then `refresh()`.
 6. `refresh()` is exposed so pages can call it after signup/login.
+7. `refresh()` always clears `loading` in `finally`, including when the session request fails.
+8. If auth is still loading after 3 seconds, set `slowWakeup` and show "Waking up compliance server (first load takes ~15s)..."; clear that state when loading finishes.
 
 Mount `AuthProvider` in `app/layout.tsx` outside all page components.
 
@@ -62,7 +65,7 @@ useEffect(() => {
   if (!loading && !user) router.replace("/login");
 }, [loading, user, router]);
 if (loading) return <LoadingSpinner />;
-if (!user) return null;
+if (!user) return <LoadingSpinner label="Redirecting to login..." />;
 ```
 
 ---
@@ -169,7 +172,7 @@ Behavior: red banner, dismiss button, optional "Try again" that calls `onRetry`.
 - Auth: public. If already logged in, redirect to `/`.
 - Submit: `api.auth.login({ email, password })`.
 - Success: `await refresh()`; redirect only if the session is verified.
-- Failure: `ApiError` message → red text below form. 401 → "Invalid email or password." 422 → field-level.
+- Failure: `ApiError` message → red text below form. 401 → "Invalid email or password." 422 → readable field-level messages.
 - Fields: `email` (required, type=email), `password` (required, type=password).
 
 ### `/signup`
@@ -177,7 +180,7 @@ Behavior: red banner, dismiss button, optional "Try again" that calls `onRetry`.
 - Auth: public. If already logged in, redirect to `/`.
 - Submit: `api.auth.signup({ email, password, org_name })`.
 - Success: same as login — verify with `refresh()` then `router.push("/")`.
-- Failure: 409 → "This email is already registered. Try logging in." 422 → field-level.
+- Failure: 409 → "This email is already registered. Try logging in." 422 → readable field-level messages.
 - Fields: `org_name` (required), `email` (required), `password` (required, min 8).
 
 ### `/dashboard`
@@ -187,8 +190,8 @@ Behavior: red banner, dismiss button, optional "Try again" that calls `onRetry`.
 - UI:
   - Header: "Welcome back, {email}".
   - Org card: `org_name` + `role` badge.
-  - Two cards: "Upload a bill" (link to `/upload`) and "View invoices" (link to `/invoices`, when that page exists).
-  - Placeholder card: "Your Leak Ledger will appear here."
+  - Live Leak Ledger with at-risk total, prioritized compliance findings, and supplier trust scores.
+  - "Upload a bill" link to `/upload`, "View invoices" link to `/invoices`, and GSTR-2B reconciliation for owners and accountants.
 - Actions: "Log out" button.
 
 ### `/upload`
@@ -218,6 +221,7 @@ Behavior: red banner, dismiss button, optional "Try again" that calls `onRetry`.
 
 - Tailwind is already set up.
 - Base font stack and colors match the current `app/globals.css`. Do not override globals per page.
+- The app uses a fixed light color scheme: `#f8fafc` background and `#0f172a` foreground.
 - `app/layout.tsx` (root) sets `<html>` / `<body>` and mounts `AuthProvider`.
 - Default page padding: `p-8` inside a `max-w-*` container. Adjust per page.
 - Every page must be usable on mobile — Tailwind responsive classes (`md:`, `lg:`).
@@ -227,6 +231,8 @@ Behavior: red banner, dismiss button, optional "Try again" that calls `onRetry`.
 ## 6. Error handling conventions
 
 - Every async action in a page: `try/catch`, catch `ApiError`, show message.
+- For HTTP 422 responses, display every validation issue in simple language. Show a field-specific message beside its input when available; do not expose raw Pydantic locations such as `body.vendor_gstin`.
+- Validate known input limits before submit where possible, and keep server-side validation as the final authority.
 - Every state-changing action (upload, save, login) disables the submit button while in flight.
 - Never `alert()`. Use `<ErrorBanner>` or inline error text.
 - Never swallow errors silently. If the user cannot act on it, still show a dismissible banner.

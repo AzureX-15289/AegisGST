@@ -57,6 +57,22 @@ RULES: tuple[dict[str, str], ...] = (
         "description": "Consignments above ₹50,000 require e-way bill verification.",
         "default_severity": "low",
     },
+    {
+        "id": "RECON-001",
+        "version": RULE_VERSION,
+        "category": "GST",
+        "title": "Supplier invoice missing from GSTR-2B filing",
+        "description": "Supplier invoices must reconcile with the GSTR-2B filing.",
+        "default_severity": "high",
+    },
+)
+
+INVOICE_EVALUATION_RULE_IDS = (
+    "GST-001",
+    "GST-002",
+    "GST-003",
+    "DUP-001",
+    "EWAY-001",
 )
 
 
@@ -134,7 +150,11 @@ def evaluate_invoice(
 
     old_flags = (
         db.query(ComplianceFlag)
-        .filter_by(invoice_id=invoice.id, status="open")
+        .filter(
+            ComplianceFlag.invoice_id == invoice.id,
+            ComplianceFlag.status == "open",
+            ComplianceFlag.rule_id.in_(INVOICE_EVALUATION_RULE_IDS),
+        )
         .all()
     )
     cleared_flags: list[dict[str, Any]] = [
@@ -239,6 +259,10 @@ def evaluate_invoice(
 
     db.add_all(flags)
     db.flush()
+    if invoice.vendor_gstin and invoice.vendor_gstin.strip():
+        from app.ledger import recalculate_supplier_trust
+
+        recalculate_supplier_trust(db, invoice.vendor_gstin)
     db.add(
         AuditEvent(
             org_id=invoice.org_id,

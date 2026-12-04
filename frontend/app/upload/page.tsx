@@ -54,6 +54,7 @@ export default function UploadPage() {
     memberships,
     currentOrg,
     loading: authLoading,
+    slowWakeup,
     refresh,
     setCurrentOrg,
   } = useAuth();
@@ -155,11 +156,23 @@ export default function UploadPage() {
   if (authLoading) {
     return (
       <main className="flex min-h-[50vh] items-center justify-center p-8">
-        <LoadingSpinner label="Checking your session..." />
+        <LoadingSpinner
+          label={
+            slowWakeup
+              ? "Waking up compliance server (first load takes ~15s)..."
+              : "Checking your session..."
+          }
+        />
       </main>
     );
   }
-  if (!user) return null;
+  if (!user) {
+    return (
+      <main className="flex min-h-[50vh] items-center justify-center p-8">
+        <LoadingSpinner label="Redirecting to login..." />
+      </main>
+    );
+  }
   if (!currentOrg) {
     return (
       <main className="flex min-h-[50vh] items-center justify-center p-8">

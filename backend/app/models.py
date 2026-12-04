@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Numeric, String, Text, event
+from sqlalchemy import JSON, DateTime, ForeignKey, Integer, Numeric, String, Text, event
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -82,6 +82,26 @@ class Invoice(Base):
     confidence_json: Mapped[str] = mapped_column(Text, default="{}")
     status: Mapped[str] = mapped_column(String(20), default="pending_review")
     created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+
+
+class Supplier(Base):
+    __tablename__ = "suppliers"
+    gstin: Mapped[str] = mapped_column(String(15), primary_key=True)
+    legal_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+
+
+class TrustScore(Base):
+    __tablename__ = "trust_scores"
+    gstin: Mapped[str] = mapped_column(
+        ForeignKey("suppliers.gstin"), primary_key=True
+    )
+    score: Mapped[int] = mapped_column(Integer, default=100)
+    mismatch_count: Mapped[int] = mapped_column(Integer, default=0)
+    delayed_filings: Mapped[int] = mapped_column(Integer, default=0)
+    businesses_affected: Mapped[int] = mapped_column(Integer, default=1)
+    updated_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    supplier: Mapped[Supplier] = relationship()
 
 
 class RuleLibrary(Base):

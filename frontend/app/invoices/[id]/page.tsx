@@ -2,7 +2,13 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+} from "react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ErrorBanner } from "@/components/ui/ErrorBanner";
@@ -21,16 +27,17 @@ const invoiceFields: Array<{
   key: keyof ExtractedInvoiceFields;
   label: string;
   isAmount: boolean;
+  maxLength: number;
 }> = [
-  { key: "vendor_name", label: "Vendor name", isAmount: false },
-  { key: "vendor_gstin", label: "Vendor GSTIN", isAmount: false },
-  { key: "invoice_no", label: "Invoice number", isAmount: false },
-  { key: "invoice_date", label: "Invoice date", isAmount: false },
-  { key: "taxable", label: "Taxable amount", isAmount: true },
-  { key: "cgst", label: "CGST", isAmount: true },
-  { key: "sgst", label: "SGST", isAmount: true },
-  { key: "igst", label: "IGST", isAmount: true },
-  { key: "total", label: "Total", isAmount: true },
+  { key: "vendor_name", label: "Vendor name", isAmount: false, maxLength: 255 },
+  { key: "vendor_gstin", label: "Vendor GSTIN", isAmount: false, maxLength: 15 },
+  { key: "invoice_no", label: "Invoice number", isAmount: false, maxLength: 64 },
+  { key: "invoice_date", label: "Invoice date", isAmount: false, maxLength: 16 },
+  { key: "taxable", label: "Taxable amount", isAmount: true, maxLength: 16 },
+  { key: "cgst", label: "CGST", isAmount: true, maxLength: 16 },
+  { key: "sgst", label: "SGST", isAmount: true, maxLength: 16 },
+  { key: "igst", label: "IGST", isAmount: true, maxLength: 16 },
+  { key: "total", label: "Total", isAmount: true, maxLength: 16 },
 ];
 
 function formatRupees(value: string) {
@@ -49,6 +56,25 @@ function flagSeverityClasses(flag: ComplianceFlag) {
   return "bg-gray-100 text-gray-700";
 }
 
+function validateInvoiceFields(fields: ExtractedInvoiceFields) {
+  const errors: Record<string, string> = {};
+  for (const { key, isAmount, maxLength } of invoiceFields) {
+    const value = fields[key];
+    if (value === null || value === "") continue;
+    if (value.length > maxLength) {
+      errors[key] =
+        key === "vendor_gstin"
+          ? "GSTIN must be 15 characters or fewer."
+          : `Use no more than ${maxLength} characters.`;
+      continue;
+    }
+    if (isAmount && !/^-?\d+(?:\.\d{1,2})?$/.test(value)) {
+      errors[key] = "Enter a valid amount with up to 2 decimal places.";
+    }
+  }
+  return errors;
+}
+
 export default function InvoiceDetailPage() {
   const router = useRouter();
   const params = useParams<{ id: string }>();
@@ -57,6 +83,7 @@ export default function InvoiceDetailPage() {
     user,
     currentOrg,
     loading: authLoading,
+    slowWakeup,
     refresh,
   } = useAuth();
   const [invoice, setInvoice] = useState<InvoiceDetailResponse | null>(null);
@@ -64,6 +91,7 @@ export default function InvoiceDetailPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const loadInvoice = useCallback(async () => {
     if (!currentOrg || !invoiceId) return;
@@ -139,12 +167,27 @@ export default function InvoiceDetailPage() {
     setFields((current) =>
       current ? { ...current, [key]: value === "" ? null : value } : current,
     );
+    setFieldErrors((current) => {
+      if (!(key in current)) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+    setError(null);
   }
 
-  async function handleConfirm() {
+  async function handleConfirm(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     if (!currentOrg || !invoice || !fields || saving) return;
+    const localFieldErrors = validateInvoiceFields(fields);
+    if (Object.keys(localFieldErrors).length > 0) {
+      setFieldErrors(localFieldErrors);
+      setError("Please correct the highlighted fields before confirming.");
+      return;
+    }
     setSaving(true);
     setError(null);
+    setFieldErrors({});
     try {
       const updated = await api.invoices.confirm(
         currentOrg.org_id,
@@ -159,6 +202,9 @@ export default function InvoiceDetailPage() {
         router.replace("/login");
         return;
       }
+      if (requestError instanceof ApiError && requestError.isValidation()) {
+        setFieldErrors(requestError.fieldErrors);
+      }
       setError(
         requestError instanceof Error
           ? requestError.message
@@ -169,14 +215,40 @@ export default function InvoiceDetailPage() {
     }
   }
 
-  if (authLoading || loading || (user && !currentOrg)) {
+  if (authLoading) {
+    return (
+      <main className="flex min-h-[50vh] items-center justify-center p-8">
+        <LoadingSpinner
+          label={
+            slowWakeup
+              ? "Waking up compliance server (first load takes ~15s)..."
+              : "Checking your session..."
+          }
+        />
+      </main>
+    );
+  }
+  if (!user) {
+    return (
+      <main className="flex min-h-[50vh] items-center justify-center p-8">
+        <LoadingSpinner label="Redirecting to login..." />
+      </main>
+    );
+  }
+  if (!currentOrg) {
+    return (
+      <main className="flex min-h-[50vh] items-center justify-center p-8">
+        <LoadingSpinner label="Redirecting to your dashboard..." />
+      </main>
+    );
+  }
+  if (loading) {
     return (
       <main className="flex min-h-[50vh] items-center justify-center p-8">
         <LoadingSpinner label="Loading invoice review..." />
       </main>
     );
   }
-  if (!user) return null;
 
   const canConfirm =
     currentOrg?.role === "owner" || currentOrg?.role === "accountant";
@@ -282,8 +354,11 @@ export default function InvoiceDetailPage() {
             title="Review extracted fields"
             subtitle="Correct any values before confirming and re-running the rules."
           >
-            <div className="space-y-4">
-              {invoiceFields.map(({ key, label, isAmount }) => {
+            <form
+              className="space-y-4"
+              onSubmit={(event) => void handleConfirm(event)}
+            >
+              {invoiceFields.map(({ key, label, isAmount, maxLength }) => {
                 const needsReview = reviewFields.has(key);
                 const value = fields[key];
                 return (
@@ -299,9 +374,11 @@ export default function InvoiceDetailPage() {
                       label={label}
                       type="text"
                       inputMode={isAmount ? "decimal" : undefined}
+                      maxLength={maxLength}
                       value={value ?? ""}
                       disabled={!canConfirm || saving}
                       onChange={(event) => updateField(key, event.target.value)}
+                      error={fieldErrors[key]}
                       className={
                         needsReview
                           ? "border-amber-400 focus:border-amber-500 focus:ring-amber-100"
@@ -310,7 +387,11 @@ export default function InvoiceDetailPage() {
                       hint={
                         needsReview
                           ? `Needs review · confidence ${Math.round(invoice.confidence[key] * 100)}%`
-                          : undefined
+                          : key === "vendor_gstin"
+                            ? "Maximum 15 characters."
+                            : isAmount
+                              ? "Use up to 2 decimal places."
+                              : undefined
                       }
                     />
                   </div>
@@ -318,10 +399,9 @@ export default function InvoiceDetailPage() {
               })}
               {canConfirm ? (
                 <Button
-                  type="button"
+                  type="submit"
                   loading={saving}
                   fullWidth
-                  onClick={() => void handleConfirm()}
                 >
                   Confirm &amp; Re-evaluate Rules
                 </Button>
@@ -330,7 +410,7 @@ export default function InvoiceDetailPage() {
                   Only owners and accountants can confirm invoice changes.
                 </p>
               )}
-            </div>
+            </form>
           </Card>
         </div>
       )}
