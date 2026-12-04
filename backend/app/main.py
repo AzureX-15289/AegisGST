@@ -24,12 +24,29 @@ from app.phase5 import router as phase5_router
 from app.rules_engine import seed_rules
 from app.supplier_disputes import router as supplier_disputes_router
 import inspect
-import opentelemetry._logs as _otel_logs
+import sys
 
-if len(inspect.signature(_otel_logs.get_logger).parameters) == 1:
-    _orig_get_logger = _otel_logs.get_logger
-    _otel_logs.get_logger = lambda name, *args, **kwargs: _orig_get_logger(name)
+def _patch_get_logger(mod):
+    if mod is None or not hasattr(mod, "get_logger"):
+        return
+    orig = mod.get_logger
+    if getattr(orig, "_vercel_patched", False):
+        return
+    if len(inspect.signature(orig).parameters) == 1:
+        def _wrapped(name, *args, **kwargs):
+            return orig(name)
+        _wrapped._vercel_patched = True
+        mod.get_logger = _wrapped
 
+for _m in list(sys.modules.values()):
+    if getattr(_m, "__name__", "").endswith("opentelemetry._logs"):
+        _patch_get_logger(_m)
+
+try:
+    import fastapi.telemetry._asgi as _fa_asgi
+    _patch_get_logger(getattr(_fa_asgi, "_logs", None))
+except Exception:
+    pass
 
 
 @asynccontextmanager
