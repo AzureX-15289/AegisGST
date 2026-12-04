@@ -39,16 +39,8 @@ app._native_telemetry.enabled = lambda: False
 
 ALLOWED_ORIGINS = {
     "http://localhost:3000",
-    "https://vercel.app",
+    "https://aegisgst.vercel.app",
 }
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=list(ALLOWED_ORIGINS),
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 
 @app.middleware("http")
@@ -64,6 +56,15 @@ async def validate_write_origin(
     ):
         return JSONResponse(status_code=403, content={"detail": "origin not allowed"})
     return await call_next(request)
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=list(ALLOWED_ORIGINS),
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 Base.metadata.create_all(bind=engine)
