@@ -3,18 +3,18 @@ from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi import HTTPException
 from fastapi import Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import Response as StarletteResponse
 
-from app.db import Base, SessionLocal, engine
 from app import models as _models  # noqa: F401
 from app.auth import router as auth_router
 from app.ca import router as ca_router
+from app.db import Base, SessionLocal, engine
 from app.documents import router as documents_router
 from app.invoices import router as invoices_router
 from app.ledger import router as ledger_router
@@ -23,30 +23,6 @@ from app.packs import router as packs_router
 from app.phase5 import router as phase5_router
 from app.rules_engine import seed_rules
 from app.supplier_disputes import router as supplier_disputes_router
-import inspect
-import sys
-
-def _patch_get_logger(mod):
-    if mod is None or not hasattr(mod, "get_logger"):
-        return
-    orig = mod.get_logger
-    if getattr(orig, "_vercel_patched", False):
-        return
-    if len(inspect.signature(orig).parameters) == 1:
-        def _wrapped(name, *args, **kwargs):
-            return orig(name)
-        _wrapped._vercel_patched = True
-        mod.get_logger = _wrapped
-
-for _m in list(sys.modules.values()):
-    if getattr(_m, "__name__", "").endswith("opentelemetry._logs"):
-        _patch_get_logger(_m)
-
-try:
-    import fastapi.telemetry._asgi as _fa_asgi
-    _patch_get_logger(getattr(_fa_asgi, "_logs", None))
-except Exception:
-    pass
 
 
 @asynccontextmanager
@@ -59,6 +35,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
 
 app = FastAPI(title="AegisGST API", lifespan=lifespan)
+if hasattr(app, "_native_telemetry") and hasattr(app._native_telemetry, "app"):
+    app._native_telemetry = app._native_telemetry.app
 
 ALLOWED_ORIGINS = {
     "http://localhost:3000",
@@ -121,6 +99,7 @@ app.include_router(packs_router)
 app.include_router(phase5_router)
 app.include_router(supplier_disputes_router)
 
+
 @app.get("/health")
 def health():
     try:
@@ -129,6 +108,7 @@ def health():
     except SQLAlchemyError as exc:
         raise HTTPException(status_code=503, detail="database unavailable") from exc
     return {"status": "ok", "db": "ok"}
+
 
 @app.get("/")
 def root():
