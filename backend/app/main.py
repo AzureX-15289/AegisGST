@@ -34,7 +34,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     yield
 
 
-app = FastAPI(title="AegisGST API", lifespan=lifespan,  telemetry=False)
+app = FastAPI(title="AegisGST API", lifespan=lifespan)
 
 ALLOWED_ORIGINS = {
     "http://localhost:3000",
