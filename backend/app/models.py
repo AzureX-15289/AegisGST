@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
@@ -84,6 +84,22 @@ class Invoice(Base):
     created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
 
 
+class Notice(Base):
+    __tablename__ = "notices"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    org_id: Mapped[UUID] = mapped_column(ForeignKey("organizations.id"), index=True)
+    notice_type: Mapped[str] = mapped_column(String(20), default="OTHER")
+    reference_no: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    due_date: Mapped[date | None] = mapped_column(nullable=True, index=True)
+    amount_demanded: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), default=Decimal("0.00")
+    )
+    plain_explanation: Mapped[str] = mapped_column(Text)
+    draft_reply: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)
+    created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+
+
 class Supplier(Base):
     __tablename__ = "suppliers"
     gstin: Mapped[str] = mapped_column(String(15), primary_key=True)
@@ -141,6 +157,17 @@ class AuditEvent(Base):
     action: Mapped[str] = mapped_column(String(80), index=True)
     metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow, index=True)
+
+
+class AuditPack(Base):
+    __tablename__ = "audit_packs"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    org_id: Mapped[UUID] = mapped_column(ForeignKey("organizations.id"), index=True)
+    generated_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    period_label: Mapped[str] = mapped_column(String(64))
+    total_at_risk: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    open_flags_count: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
 
 
 @event.listens_for(AuditEvent, "before_update")

@@ -11,7 +11,7 @@ Single source of truth for what exists, what is missing, and the exact order to 
 |---|---|---|
 | `backend/app/__init__.py` | Loads `.env` on package import. | complete |
 | `backend/app/db.py` | `engine`, `SessionLocal`, `Base`, `get_db()`. | complete |
-| `backend/app/models.py` | Auth, organization, document, invoice, supplier, trust, rule, flag, and audit models. | complete |
+| `backend/app/models.py` | Auth, organization, document, invoice, notice, audit-pack, supplier, trust, rule, flag, and audit models. | complete |
 | `backend/app/schemas.py` | Pydantic schemas. | complete |
 | `backend/app/validation.py` | Shared GSTIN format and checksum validation. | complete |
 | `backend/app/security.py` | Argon2id hashing, session tokens. | complete |
@@ -21,11 +21,14 @@ Single source of truth for what exists, what is missing, and the exact order to 
 | `backend/app/rules_engine.py` | Versioned GST/E-way/reconciliation rules and invoice evaluation. | complete |
 | `backend/app/invoices.py` | Membership-guarded invoice list, detail, and confirmation APIs. | complete |
 | `backend/app/ledger.py` | Leak Ledger, GSTR-2B reconciliation, and supplier trust APIs. | complete |
-| `backend/app/gemini.py` | Lazy-loaded extraction client with fallback models and TTL cache. | complete |
-| `backend/app/main.py` | FastAPI app, CORS/origin checks, startup rule seeding, and route mounting. | local Layer 3 changes; redeploy required |
+| `backend/app/gemini.py` | Lazy-loaded invoice and notice extraction client with fallback models and TTL cache. | complete |
+| `backend/app/notices.py` | Membership-guarded notice triage, listing, approval, and audit events. | complete; Backend Layer 4 |
+| `backend/app/packs.py` | Audit-pack PDF generation and accountant organization overview. | complete; Backend Layer 4 |
+| `backend/app/main.py` | FastAPI app, CORS/origin checks, startup rule seeding, and route mounting. | local Layers 3–4 changes; redeploy required |
 | `backend/api/index.py` | Vercel entry point. | complete |
 | `backend/vercel.json` | Function config, `maxDuration: 300`. | complete |
-| `backend/requirements.txt` | Python deps. | complete |
+| `backend/requirements.txt` | Python deps, including pure-Python `fpdf2` PDF generation. | complete |
+| `backend/tests/test_notices_packs.py` | Notice, audit-pack PDF, and accountant overview API tests. | complete |
 | `backend/.env.example` | Template. | complete |
 | `backend/.env` | Local env (gitignored). | complete locally |
 | `docker-compose.yml` | Postgres service. | complete |
@@ -34,6 +37,20 @@ Live backend: `https://aegis-gst-backend.vercel.app`
 Last observed health check returned Vercel `FUNCTION_INVOCATION_FAILED`; runtime logs identified production `AUTH_PEPPER` startup validation failure. Verify after updating the Vercel environment and redeploying.
 
 Vercel backend env vars: `DATABASE_URL`, `GEMINI_API_KEY`, a valid unique `AUTH_PEPPER`, `PYTHON_VERSION=3.12`, `ENVIRONMENT=production`, `EXTRACTION_CACHE_TTL_DAYS` (optional, default 60). Sessions use cryptographically random opaque tokens stored as hashes; no `SESSION_SECRET` is used.
+
+### Backend Layer 4 — Notice triage, audit packs, and accountant overview
+
+Progress: implemented locally. Notice upload validates PDF/JPEG/PNG files, uses
+Gemini only to extract facts and prepare a localized explanation and human-review
+draft, and appends triage/approval audit events. The audit-pack endpoint returns a
+downloadable PDF containing open exposure, cited flags, supplier trust scores,
+and recent audit history; it persists an `AuditPack` and `pack.generated` event.
+The authenticated accountant overview returns active member organizations
+ranked by deterministic Decimal exposure.
+
+Verification: all 28 backend tests pass, including focused notice, PDF, and
+accountant-overview API tests. The lightweight API import smoke test also passes.
+Live deployment is still pending.
 
 ---
 
@@ -52,7 +69,11 @@ Vercel backend env vars: `DATABASE_URL`, `GEMINI_API_KEY`, a valid unique `AUTH_
 | `frontend/components/ui/Modal.tsx` | Accessible modal. | complete |
 | `frontend/components/ui/LoadingSpinner.tsx` | Spinner with optional label. | complete |
 | `frontend/components/ui/ErrorBanner.tsx` | Dismissible error banner. | complete |
+| `frontend/components/ui/Textarea.tsx` | Labeled, accessible multiline text input for editable notice replies. | complete |
+| `frontend/components/AppNavbar.tsx` | Shared navigation, six-language switch, and localized GST glossary. | complete |
 | `frontend/lib/authContext.tsx` | Auth state, cookie-session actions, and delayed cold-start wakeup indicator. | complete |
+| `frontend/lib/i18n.ts` | Locale dictionaries and localized GST glossary for en/hi/kn/ta/mr/te. | complete |
+| `frontend/lib/formatters.ts` | Locale-aware INR/date display helpers; money strings stay strings until formatting. | complete |
 | `frontend/lib/apiClient.ts` | Typed API client with 25-second standard and 60-second multipart timeouts. | complete |
 | `frontend/app/page.tsx` | Auth-aware landing page with cold-start session messaging. | complete |
 | `frontend/app/login/page.tsx` | Login form with field validation and cold-start session messaging. | complete |
@@ -61,6 +82,9 @@ Vercel backend env vars: `DATABASE_URL`, `GEMINI_API_KEY`, a valid unique `AUTH_
 | `frontend/app/upload/page.tsx` | Protected invoice upload with cold-start session messaging. | implemented; live Gemini gate pending |
 | `frontend/app/invoices/page.tsx` | Protected invoice list with risk summaries and cold-start session messaging. | complete; Frontend Layer 2 |
 | `frontend/app/invoices/[id]/page.tsx` | Protected rule review with validation and cold-start session messaging. | complete; Frontend Layer 2 |
+| `frontend/app/notices/page.tsx` | Prioritized notice queue with upload, editable replies, and approval. | complete; Frontend Layer 4 |
+| `frontend/app/pack/page.tsx` | Current exposure, evidence checklist, and audit-pack PDF download. | complete; Frontend Layer 4 |
+| `frontend/app/accountant/page.tsx` | Multi-client CA triage queue with organization switching. | complete; Frontend Layer 4 |
 
 Frontend Vercel env vars: `NEXT_PUBLIC_API_URL=https://aegis-gst-backend.vercel.app`
 
@@ -74,7 +98,7 @@ Live frontend: `https://aegisgst.vercel.app`
 
 | File | Purpose |
 |---|---|
-| `frontend/types/contracts.ts` | Auth, upload, invoice, compliance, ledger, reconciliation, and supplier trust response types. |
+| `frontend/types/contracts.ts` | Auth, invoice, ledger, supplier trust, notice, and accountant response types. |
 | `frontend/lib/apiClient.ts` | Typed API client with readable validation errors and bounded request timeouts. |
 
 ### 3.2 Shared UI primitives
@@ -111,8 +135,9 @@ Live frontend: `https://aegisgst.vercel.app`
 | `frontend/app/upload/page.tsx` | Upload + extraction review. | `POST /documents/upload` |
 | `frontend/app/invoices/page.tsx` | Invoice list, status filters, and risk totals. | `GET /invoices` |
 | `frontend/app/invoices/[id]/page.tsx` | Rule flags and corrected-field confirmation. | `GET /invoices/{id}`, `PATCH /invoices/{id}/confirm` |
-| `frontend/app/notices/page.tsx` | Reserved shell. | — |
-| `frontend/app/pack/page.tsx` | Reserved shell. | — |
+| `frontend/app/notices/page.tsx` | Notice list, PDF/image upload, deadline priority, editable reply approval. | `/notices`, `/notices/upload`, `/notices/{id}/approve` |
+| `frontend/app/pack/page.tsx` | Return-prep and audit-pack summary with PDF download. | `/leak-ledger`, `/packs/generate` |
+| `frontend/app/accountant/page.tsx` | Client exposure queue with one-click current-organization switching. | `/accountant/overview` |
 | `frontend/app/settings/page.tsx` | Reserved shell. | — |
 
 ---
@@ -219,6 +244,21 @@ confirmation, upload, and reconciliation surfaces show readable validation
 feedback. Known invoice field length and amount-format limits are checked before
 confirmation is sent.
 
+### Frontend Layer 4 — Notice triage, audit packs, and accountant workspace
+
+Progress: complete locally. The notice page uploads supported notice files,
+prioritizes open notices by due date, displays countdowns and explanations, and
+lets owners/accountants edit and approve persisted reply drafts. The pack page
+shows live organization exposure and its evidence checklist before downloading
+the generated PDF. The `/accountant` queue displays backend-ranked organizations
+and switches the active organization before opening its dashboard. The shared
+navbar and auth context provide en/hi/kn/ta/mr/te translations and a localized
+GST glossary; canonical rule IDs remain unchanged.
+
+Verification: `npm run lint` and `npm run build` pass. Backend approval
+persistence and all 28 backend tests pass; live browser integration and
+deployment are not verified.
+
 ### Step 7 — Push and deploy
 
 1. `git add frontend/ && git commit -m "frontend: foundation + auth + dashboard + upload"`.
@@ -234,7 +274,9 @@ Gate: full flow works on the live URL.
 
 Only after Step 7 is fully green:
 
-1. Create empty shells for `/notices`, `/pack`, and `/settings` — each a `<Card>Coming soon.</Card>`. The invoice routes are now implemented as Frontend Layer 2.
+1. `/notices`, `/pack`, and `/accountant` workflows are implemented under
+   Frontend Layer 4. `/settings` still awaits a backend organization-settings
+   endpoint. The invoice routes are implemented under Frontend Layer 2.
 2. Reserves routes so future work just fills them in.
 
 Gate: routes exist; nothing regresses.
@@ -267,12 +309,14 @@ Currently blocked:
 
 Not yet verified or implemented:
 - Valid invoice extraction against Gemini has not been exercised from the browser.
-- `/notices`, `/pack`, `/settings`, and accountant pages remain unimplemented; Step 8 remains behind the deploy gate.
+- `/settings` remains unimplemented; Step 8 remains behind the deploy gate.
 - The frontend/backend changes in this worktree have not been deployed.
 
 Available backend endpoints:
 - `GET /invoices`, `GET /invoices/{id}`, and `PATCH /invoices/{id}/confirm` power Layer 2.
 - `GET /leak-ledger`, `POST /reconcile/gstr2b`, and `GET /suppliers/{gstin}/trust` are implemented in Backend Layer 3.
+- Notice triage, audit-pack generation, and accountant overview APIs power Frontend Layer 4.
 
 Blocked on backend:
-- `GET /notices`, `POST /packs/generate`, and `PATCH /orgs/{id}` are not implemented.
+- `PATCH /orgs/{id}` is not implemented. Layer 4 frontend/backend work is local;
+  deployment remains pending.

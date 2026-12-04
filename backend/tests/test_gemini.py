@@ -6,7 +6,7 @@ import unittest
 from decimal import Decimal
 from pathlib import Path
 
-from app.gemini import _parse, _to_decimal
+from app.gemini import _parse, _parse_notice, _to_decimal
 
 
 class GeminiParsingTests(unittest.TestCase):
@@ -34,6 +34,32 @@ class GeminiParsingTests(unittest.TestCase):
     def test_non_finite_amounts_are_ignored(self):
         self.assertIsNone(_to_decimal("NaN"))
         self.assertIsNone(_to_decimal("Infinity"))
+
+    def test_notice_parser_preserves_decimal_amount_and_rejects_rounding(self):
+        notice = _parse_notice(
+            json.dumps(
+                {
+                    "notice_type": "ASMT-10",
+                    "due_date": "2026-08-15",
+                    "amount_demanded": "1250.50",
+                    "plain_explanation": "A plain-language explanation.",
+                    "draft_reply": "A human-review draft.",
+                }
+            )
+        )
+        self.assertEqual(notice["amount_demanded"], Decimal("1250.50"))
+        self.assertEqual(notice["due_date"].isoformat(), "2026-08-15")
+
+        with self.assertRaisesRegex(ValueError, "amount_demanded"):
+            _parse_notice(
+                json.dumps(
+                    {
+                        "amount_demanded": "1.005",
+                        "plain_explanation": "Explanation.",
+                        "draft_reply": "Draft.",
+                    }
+                )
+            )
 
     def test_api_import_defers_vision_dependencies(self):
         backend_dir = Path(__file__).resolve().parents[1]

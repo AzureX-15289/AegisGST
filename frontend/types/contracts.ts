@@ -204,6 +204,36 @@ export interface SupplierTrustResponse {
   updated_at: IsoDateTime;
 }
 
+export type NoticeStatus = "open" | "approved" | "resolved";
+
+export type NoticeType = "ASMT-10" | "DRC-01" | "GSTR-3A" | "OTHER";
+
+export interface NoticeItem {
+  id: Uuid;
+  org_id: Uuid;
+  notice_type: NoticeType;
+  reference_no: string | null;
+  due_date: string | null;
+  amount_demanded: AmountString;
+  plain_explanation: string;
+  draft_reply: string;
+  status: NoticeStatus;
+  created_at: IsoDateTime;
+}
+
+export interface NoticeReplyApproval {
+  draft_reply: string;
+}
+
+export interface AccountantOrgSummary {
+  org_id: Uuid;
+  org_name: string;
+  role: MembershipRole;
+  total_at_risk: AmountString;
+  open_flags_count: number;
+  pending_invoices_count: number;
+}
+
 // ---------------------------------------------------------------------------
 // Health & liveness
 // ---------------------------------------------------------------------------

@@ -15,12 +15,12 @@ Page-by-page sitemap, what each page calls, and the shared UI + auth primitives 
 | `/upload` | yes | Upload a bill + review extracted fields side-by-side with the image. | `POST /documents/upload?org_id=` |
 | `/invoices` | yes | List of invoices for the current org. | `GET /invoices?org_id=` (planned) |
 | `/invoices/[id]` | yes | Invoice detail with confidence-highlighted fields. | `GET /invoices/{id}` (planned) |
-| `/notices` | yes | Uploaded notices + deadline + explanation. | `GET /notices?org_id=` (planned) |
-| `/pack` | yes | Return-prep pack view + PDF download. | `POST /packs/generate` (planned) |
+| `/notices` | yes | Prioritized notices, deadlines, editable reply drafts, and approval. | `GET /notices?org_id=`, `POST /notices/upload`, `PATCH /notices/{id}/approve` |
+| `/pack` | yes | Current exposure, evidence checklist, and PDF download. | `GET /leak-ledger`, `POST /packs/generate` |
 | `/settings` | yes | Org settings. | `PATCH /orgs/{org_id}` (planned) |
-| `/(accountant)` | yes | Accountant read-only view. | client list endpoints (planned) |
+| `/accountant` | yes | Multi-client CA triage queue ranked by exposure. | `GET /accountant/overview` |
 
-Routes marked "planned" have no backend endpoint yet. Build the shells; wire later.
+The organization settings route still awaits a backend endpoint.
 
 ---
 
@@ -54,6 +54,9 @@ Behavior:
 8. If auth is still loading after 3 seconds, set `slowWakeup` and show "Waking up compliance server (first load takes ~15s)..."; clear that state when loading finishes.
 
 Mount `AuthProvider` in `app/layout.tsx` outside all page components.
+The provider also exposes the selected locale, translation helper, and
+GST glossary; the shared navbar offers English, Hindi, Kannada, Tamil, Marathi,
+and Telugu.
 
 ### Page guard pattern
 
@@ -218,9 +221,11 @@ Behavior: red banner, dismiss button, optional "Try again" that calls `onRetry`.
   - Do NOT set `Content-Type: multipart/form-data` manually — the apiClient does it correctly.
   - Do NOT send `org_id` in the form body — the apiClient adds it to the query string.
 
-### `/invoices`, `/invoices/[id]`, `/notices`, `/pack`, `/settings` (blocked on backend)
+### `/invoices`, `/invoices/[id]`, `/notices`, `/pack`, `/accountant`, `/settings`
 
-- Reserved shells. Show `<Card>Coming soon.</Card>` until the backend endpoint lands.
+- Invoice pages are implemented under Frontend Layer 2. The notice triage,
+  audit-pack, and accountant overview workflows are implemented under Frontend
+  Layer 4. `/settings` still awaits a backend organization-settings endpoint.
 
 ---
 

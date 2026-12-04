@@ -6,12 +6,20 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { ApiError, api } from "@/lib/apiClient";
 import type { MeMembership, MeUser, Uuid } from "@/types/contracts";
 import { ErrorBanner } from "@/components/ui/ErrorBanner";
+import {
+  GST_GLOSSARY,
+  normalizeLocale,
+  translate,
+  type Locale,
+  type TranslationKey,
+} from "@/lib/i18n";
 
 interface AuthContextValue {
   user: MeUser | null;
@@ -19,6 +27,13 @@ interface AuthContextValue {
   currentOrg: MeMembership | null;
   loading: boolean;
   slowWakeup: boolean;
+  locale: Locale;
+  setLocale: (locale: Locale) => void;
+  glossary: (typeof GST_GLOSSARY)[Locale];
+  t: (
+    key: TranslationKey,
+    variables?: Record<string, string | number>,
+  ) => string;
   refresh: () => Promise<boolean>;
   setCurrentOrg: (orgId: Uuid) => void;
   logout: () => Promise<void>;
@@ -33,11 +48,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [slowWakeup, setSlowWakeup] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [locale, setLocaleState] = useState<Locale>("en");
+  const localePreference = useRef<Locale | null>(null);
 
   const applyAccount = useCallback((me: Awaited<ReturnType<typeof api.auth.me>>) => {
     setError(null);
     setUser(me.user);
     setMemberships(me.memberships);
+    setLocaleState(
+      localePreference.current ?? normalizeLocale(me.user.locale),
+    );
     setCurrentOrgId((current) =>
       me.memberships.some((membership) => membership.org_id === current)
         ? current
@@ -114,6 +134,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [memberships],
   );
 
+  const setLocale = useCallback((nextLocale: Locale) => {
+    localePreference.current = nextLocale;
+    setLocaleState(nextLocale);
+  }, []);
+
+  const t = useCallback(
+    (key: TranslationKey, variables?: Record<string, string | number>) =>
+      translate(locale, key, variables),
+    [locale],
+  );
+  const glossary = GST_GLOSSARY[locale];
+
   const logout = useCallback(async () => {
     await api.auth.logout();
     await refresh();
@@ -128,6 +160,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       currentOrg,
       loading,
       slowWakeup,
+      locale,
+      setLocale,
+      glossary,
+      t,
       refresh,
       setCurrentOrg,
       logout,
@@ -138,6 +174,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       currentOrg,
       loading,
       slowWakeup,
+      locale,
+      setLocale,
+      glossary,
+      t,
       refresh,
       setCurrentOrg,
       logout,

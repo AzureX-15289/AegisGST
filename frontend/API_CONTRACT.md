@@ -93,7 +93,7 @@ Status codes:
 | 401 | Not authenticated (no session cookie) |
 | 403 | Authenticated but not a member of that org |
 | 404 | Route not found or resource missing |
-| 409 | Conflict (email already registered) |
+| 409 | Conflict (email already registered or resolved notice cannot be approved) |
 | 422 | Request body failed validation |
 | 500 | Unhandled server error |
 | 502 | Upstream extraction provider failed |
@@ -513,6 +513,117 @@ has been calculated for the GSTIN.
   "updated_at": "2026-01-02T10:30:00"
 }
 ```
+
+---
+
+## Notice triage, audit packs, and accountant overview
+
+### `POST /notices/upload?org_id={uuid}`
+
+Requires a session cookie and active owner or accountant membership in the
+requested organization. Send `multipart/form-data` with a `file` field containing
+a PDF, JPEG, or PNG notice (maximum 20 MB). Do not set the multipart
+`Content-Type` manually.
+
+The backend uses Gemini to extract notice facts, provide a plain-language
+explanation in the user's locale, and draft a reply for human review. The model
+does not determine compliance status or deadlines; dates and demanded amounts
+are parsed and stored as `date` and `Decimal`.
+
+Response `200`:
+
+```json
+{
+  "id": "notice-uuid",
+  "org_id": "organization-uuid",
+  "notice_type": "ASMT-10",
+  "reference_no": "REF-2026-01",
+  "due_date": "2026-08-15",
+  "amount_demanded": "1250.50",
+  "plain_explanation": "A tax return needs clarification.",
+  "draft_reply": "We are reviewing the notice.",
+  "status": "open",
+  "created_at": "2026-01-02T10:30:00"
+}
+```
+
+`amount_demanded` is a two-decimal string. If the notice does not show an amount,
+the API stores `"0.00"`; `due_date` and `reference_no` may be `null`. The backend
+appends a `notice.triaged` audit event.
+
+Response `400`: unsupported, empty, invalid, or oversized file.
+Response `502`: notice extraction provider failed.
+
+### `GET /notices?org_id={uuid}`
+
+Requires an active owner, accountant, or reviewer membership. Returns the same
+notice objects as the upload response, sorted by due date ascending; notices
+without a due date are listed last.
+
+### `PATCH /notices/{notice_id}/approve?org_id={uuid}`
+
+Requires an active owner or accountant membership. Marks the notice `approved`
+and appends a `notice.reply_approved` audit event. This records human approval
+of the draft; it does not transmit a reply to the tax department. Send the
+edited reply as JSON:
+
+```json
+{ "draft_reply": "The human-reviewed reply text." }
+```
+
+The backend saves this text before marking the notice approved. The body is
+optional for compatibility with callers approving the original generated draft.
+A resolved notice returns `409`.
+
+### `POST /packs/generate?org_id={uuid}`
+
+Requires a session cookie and active membership in the requested organization.
+Returns a downloadable `application/pdf` attachment. The pack includes the
+current open-flag exposure summary, open flags with rule/version citations,
+supplier trust scores for suppliers appearing on the organization's invoices,
+and up to 50 recent audit events. Generation records an `AuditPack` row and
+appends `pack.generated` to the audit trail.
+
+### `GET /accountant/overview`
+
+Requires a session cookie. Returns each organization with an active membership
+for the current user, ordered by descending open-flag exposure:
+
+```json
+[
+  {
+    "org_id": "organization-uuid",
+    "org_name": "Sharma Steel",
+    "role": "accountant",
+    "total_at_risk": "1800.00",
+    "open_flags_count": 1,
+    "pending_invoices_count": 2
+  }
+]
+```
+
+`total_at_risk` is a two-decimal string; pending invoices include
+`pending_review` invoices only.
+
+---
+
+## Frontend Layer 4 integration
+
+The notice workspace uses `api.notices.list(orgId)`,
+`api.notices.upload(orgId, file)`, and
+`api.notices.approve(orgId, noticeId, draftReply)`. Uploads use multipart field
+`file`; approval sends the edited `draft_reply` as JSON, which the backend
+persists before appending the approval audit event.
+
+`api.packs.download(orgId)` posts to `/packs/generate?org_id=...`, includes the
+HTTP-only session cookie, reads the PDF response as a `Blob`, and initiates a
+browser download. `api.accountant.overview()` returns organizations already
+ranked by descending exposure; amounts remain strings until display formatting.
+
+The shared locale switch supports English, Hindi, Kannada, Tamil, Marathi, and
+Telugu. Owner-facing navigation and Layer 4 labels use a GST glossary dictionary
+for GST, ITC, GSTIN, and GSTR-2B. Rule identifiers such as `GST-001` and
+`RECON-001` remain canonical and are never translated.
 
 ---
 

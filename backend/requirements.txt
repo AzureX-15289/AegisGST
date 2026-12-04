@@ -12,3 +12,4 @@ httpx
 google-genai
 Pillow
 python-dotenv
+fpdf2>=2.8.2,<3

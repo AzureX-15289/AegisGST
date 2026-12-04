@@ -17,6 +17,8 @@ from app.auth import router as auth_router
 from app.documents import router as documents_router
 from app.invoices import router as invoices_router
 from app.ledger import router as ledger_router
+from app.notices import router as notices_router
+from app.packs import router as packs_router
 from app.rules_engine import seed_rules
 
 
@@ -67,6 +69,8 @@ app.include_router(auth_router)
 app.include_router(documents_router)
 app.include_router(invoices_router)
 app.include_router(ledger_router)
+app.include_router(notices_router)
+app.include_router(packs_router)
 
 @app.get("/health")
 def health():

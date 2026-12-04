@@ -12,6 +12,7 @@ import type {
   AuthLogoutResponse,
   AuthOkResponse,
   ApiFieldValidationError,
+  AccountantOrgSummary,
   ExtractedInvoiceFields,
   Gstr2bReconcileResponse,
   HealthResponse,
@@ -22,6 +23,8 @@ import type {
   LeakLedgerResponse,
   LoginRequest,
   MeResponse,
+  NoticeItem,
+  NoticeReplyApproval,
   RootResponse,
   SignupRequest,
   SupplierTrustResponse,
@@ -321,6 +324,70 @@ class ApiClient {
     return parsed as T;
   }
 
+  private async downloadBlob(path: string, fallbackFilename: string): Promise<void> {
+    if (typeof document === "undefined") {
+      throw new Error("PDF downloads are only available in a browser.");
+    }
+
+    const url = `${this.baseUrl}${path}`;
+    const signal = AbortSignal.timeout(60_000);
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        credentials: "include",
+        cache: "no-store",
+        signal,
+      });
+
+      if (!response.ok) {
+        const text = await response.text();
+        let parsed: unknown = null;
+        if (text) {
+          try {
+            parsed = JSON.parse(text);
+          } catch {
+            parsed = { detail: text };
+          }
+        }
+        throw new ApiError(
+          response.status,
+          extractErrorMessage(response.status, parsed),
+          parsed as ApiErrorBody | null,
+          url,
+        );
+      }
+
+      const blob = await response.blob();
+      if (blob.size === 0) {
+        throw new Error("The generated PDF was empty. Please try again.");
+      }
+
+      const contentDisposition = response.headers.get("content-disposition");
+      const headerFilename = contentDisposition?.match(/filename="?([^";]+)"?/i)?.[1];
+      const filename = (headerFilename ?? fallbackFilename).replace(
+        /[\\/:*?"<>|]/g,
+        "_",
+      );
+      const objectUrl = URL.createObjectURL(blob);
+      try {
+        const anchor = document.createElement("a");
+        anchor.href = objectUrl;
+        anchor.download = filename;
+        anchor.style.display = "none";
+        document.body.append(anchor);
+        anchor.click();
+        anchor.remove();
+      } finally {
+        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      }
+    } catch (requestError) {
+      if (signal.aborted) {
+        throw new Error("PDF generation took too long. Please try again.");
+      }
+      throw requestError;
+    }
+  }
+
   // -------------------------------------------------------------------------
   // Auth
   // -------------------------------------------------------------------------
@@ -470,6 +537,58 @@ class ApiClient {
       this.request<SupplierTrustResponse>(
         `/suppliers/${encodeURIComponent(gstin)}/trust`,
       ),
+  };
+
+  // -------------------------------------------------------------------------
+  // GST notices, audit packs, and accountant overview
+  // -------------------------------------------------------------------------
+
+  readonly notices = {
+    list: (orgId: string): Promise<NoticeItem[]> => {
+      const query = new URLSearchParams({ org_id: orgId });
+      return this.request<NoticeItem[]>(`/notices?${query.toString()}`);
+    },
+
+    upload: (orgId: string, file: File): Promise<NoticeItem> => {
+      const formData = new FormData();
+      formData.append("file", file);
+      const query = new URLSearchParams({ org_id: orgId });
+      return this.request<NoticeItem>(`/notices/upload?${query.toString()}`, {
+        method: "POST",
+        body: formData,
+      });
+    },
+
+    approve: (
+      orgId: string,
+      noticeId: string,
+      draftReply: string,
+    ): Promise<NoticeItem> => {
+      const query = new URLSearchParams({ org_id: orgId });
+      const body: NoticeReplyApproval = { draft_reply: draftReply };
+      return this.request<NoticeItem>(
+        `/notices/${encodeURIComponent(noticeId)}/approve?${query.toString()}`,
+        {
+          method: "PATCH",
+          json: body,
+        },
+      );
+    },
+  };
+
+  readonly packs = {
+    download: (orgId: string): Promise<void> => {
+      const query = new URLSearchParams({ org_id: orgId });
+      return this.downloadBlob(
+        `/packs/generate?${query.toString()}`,
+        "aegisgst-audit-pack.pdf",
+      );
+    },
+  };
+
+  readonly accountant = {
+    overview: (): Promise<AccountantOrgSummary[]> =>
+      this.request<AccountantOrgSummary[]>("/accountant/overview"),
   };
 
   // -------------------------------------------------------------------------

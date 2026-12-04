@@ -90,3 +90,10 @@ class CorrectedExtractedInvoiceFields(BaseModel):
         if not amount.is_finite() or abs(amount) > Decimal("999999999999.99"):
             raise ValueError("amount exceeds the supported invoice range")
         return value
+
+
+class NoticeReplyApproval(BaseModel):
+    draft_reply: Annotated[
+        StrictStr,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=20000),
+    ]
