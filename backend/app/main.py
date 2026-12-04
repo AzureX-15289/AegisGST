@@ -35,12 +35,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
 
 app = FastAPI(title="AegisGST API", lifespan=lifespan)
-if hasattr(app, "_native_telemetry") and hasattr(app._native_telemetry, "app"):
-    app._native_telemetry = app._native_telemetry.app
+app._native_telemetry = super(FastAPI, app).__call__
 
 ALLOWED_ORIGINS = {
     "http://localhost:3000",
-    "https://aegisgst.vercel.app",
+    "https://vercel.app",
 }
 
 app.add_middleware(
