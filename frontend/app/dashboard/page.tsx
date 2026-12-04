@@ -126,8 +126,14 @@ export default function DashboardPage() {
         </Card>
         <Card title="View invoices">
           <p className="mb-4 text-sm text-gray-600">
-            Invoice history will be available when the invoices route is enabled.
+            Review invoice details, extracted values, and compliance flags.
           </p>
+          <Link
+            href="/invoices"
+            className="inline-flex items-center rounded-md border border-blue-600 bg-white px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+          >
+            View invoices
+          </Link>
         </Card>
         <Card title="Leak Ledger">
           <p className="text-sm text-gray-600">

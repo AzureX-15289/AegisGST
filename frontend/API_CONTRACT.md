@@ -316,10 +316,28 @@ Query parameters:
 | `org_id` | UUID string | yes |
 | `status` | `pending_review`, `confirmed`, or `rejected` | no |
 
-Response `200` is an array containing invoice identifiers, supplier/invoice fields,
-`total` as a 2-decimal string or `null`, `status`, `created_at`,
-`open_flags_count`, and `amount_at_risk` as a 2-decimal string.
-The count and amount sum include only open compliance flags.
+Response `200` is an array of invoice summaries:
+
+```json
+[
+  {
+    "id": "d3e4...",
+    "document_id": "b1c2...",
+    "vendor_name": "Sharma Steel Pvt Ltd",
+    "vendor_gstin": "27AABCS1234F1Z5",
+    "invoice_no": "INV-2024-0042",
+    "invoice_date": "2024-06-15",
+    "total": "11800.00",
+    "status": "pending_review",
+    "created_at": "2026-01-02T10:30:00",
+    "open_flags_count": 1,
+    "total_amount_at_risk": "1800.00"
+  }
+]
+```
+
+`total` is a 2-decimal string or `null`; `total_amount_at_risk` is a 2-decimal
+string. The count and risk sum include only open compliance flags.
 
 ---
 
@@ -329,11 +347,57 @@ Requires a session cookie and active membership in the requested organization.
 Owners, accountants, and reviewers may read invoice details. An invoice outside
 the requested organization returns `404`.
 
-Response `200` includes `invoice_id`, `org_id`, `status`, `extracted` fields,
-normalized `confidence`, `created_at`, document metadata, and `compliance_flags`.
-Each flag includes `rule_id`, `rule_version`, `category`, rule title/description,
-severity, `amount_at_risk` as a 2-decimal string, explanation, status, and creation
-time.
+Response `200` includes `id` (also returned as the compatibility alias
+`invoice_id`), `org_id`, `document_id`, `status`, all `extracted` fields,
+normalized `confidence`, `created_at`, and document metadata:
+
+```json
+{
+  "id": "d3e4...",
+  "invoice_id": "d3e4...",
+  "org_id": "fba2...",
+  "document_id": "b1c2...",
+  "status": "pending_review",
+  "extracted": {
+    "vendor_name": "Sharma Steel Pvt Ltd",
+    "vendor_gstin": "27AABCS1234F1Z5",
+    "invoice_no": "INV-2024-0042",
+    "invoice_date": "2024-06-15",
+    "taxable": "10000.00",
+    "cgst": "900.00",
+    "sgst": "900.00",
+    "igst": null,
+    "total": "11800.00"
+  },
+  "confidence": {
+    "vendor_name": 0.98,
+    "vendor_gstin": 0.92,
+    "invoice_no": 0.95,
+    "invoice_date": 0.9,
+    "taxable": 0.88,
+    "cgst": 0.85,
+    "sgst": 0.85,
+    "igst": 0,
+    "total": 0.94
+  },
+  "created_at": "2026-01-02T10:30:00",
+  "document": {
+    "document_id": "b1c2...",
+    "filename": "invoice.jpg",
+    "mime_type": "image/jpeg",
+    "size_bytes": 12345,
+    "created_at": "2026-01-02T10:30:00"
+  },
+  "document_url": null,
+  "flags": []
+}
+```
+
+`document_url` is currently `null`; document metadata is available but the API
+does not yet expose a file-serving URL. Each entry in `flags` includes `id`,
+`org_id`, `invoice_id`, `rule_id`, `rule_version`, `category`, rule title and
+description, severity, `amount_at_risk` as a 2-decimal string, explanation,
+status, and creation time.
 
 ---
 
@@ -349,7 +413,7 @@ rounding.
 
 On success, the invoice fields are updated, status becomes `confirmed`, compliance
 rules are re-evaluated, and an append-only audit event is recorded. Response `200`
-has the same shape as the invoice detail endpoint.
+has the same shape as the invoice detail endpoint, including the updated `flags`.
 
 ---
 

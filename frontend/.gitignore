@@ -38,4 +38,8 @@ yarn-error.log*
 
 # typescript
 *.tsbuildinfo
+
+AGENTS.md
+API_CONTRACT.md
+
 next-env.d.ts

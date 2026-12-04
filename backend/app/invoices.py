@@ -56,13 +56,15 @@ def _invoice_fields(invoice: Invoice) -> dict[str, str | None]:
 def _flag_response(flag: ComplianceFlag, rule: RuleLibrary) -> dict[str, object]:
     return {
         "id": str(flag.id),
+        "org_id": str(flag.org_id),
+        "invoice_id": str(flag.invoice_id),
         "rule_id": flag.rule_id,
         "rule_version": flag.rule_version,
         "category": flag.category,
         "title": rule.title,
         "rule_description": rule.description,
         "severity": rule.default_severity,
-        "amount_at_risk": _format_money(flag.amount_at_risk),
+        "amount_at_risk": _format_money(flag.amount_at_risk) or "0.00",
         "explanation": flag.explanation,
         "status": flag.status,
         "created_at": flag.created_at.isoformat(),
@@ -103,7 +105,8 @@ def list_invoices(
 
     return [
         {
-            "invoice_id": str(invoice.id),
+            "id": str(invoice.id),
+            "document_id": str(invoice.document_id),
             "vendor_name": invoice.vendor_name,
             "vendor_gstin": invoice.vendor_gstin,
             "invoice_no": invoice.invoice_no,
@@ -112,7 +115,7 @@ def list_invoices(
             "status": invoice.status,
             "created_at": invoice.created_at.isoformat(),
             "open_flags_count": int(open_flags_count),
-            "amount_at_risk": _format_money(amount_at_risk) or "0.00",
+            "total_amount_at_risk": _format_money(amount_at_risk) or "0.00",
         }
         for invoice, open_flags_count, amount_at_risk in query.order_by(
             Invoice.created_at.desc()
@@ -151,8 +154,10 @@ def get_invoice(
         .all()
     )
     return {
+        "id": str(invoice.id),
         "invoice_id": str(invoice.id),
         "org_id": str(invoice.org_id),
+        "document_id": str(document.id),
         "status": invoice.status,
         "extracted": _invoice_fields(invoice),
         "confidence": _confidence(invoice),
@@ -164,7 +169,8 @@ def get_invoice(
             "size_bytes": document.size_bytes,
             "created_at": document.created_at.isoformat(),
         },
-        "compliance_flags": [
+        "document_url": None,
+        "flags": [
             _flag_response(flag, rule) for flag, rule in flag_rows
         ],
     }

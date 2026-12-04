@@ -11,8 +11,12 @@
 import type {
   AuthLogoutResponse,
   AuthOkResponse,
+  ExtractedInvoiceFields,
   HealthResponse,
   ImageAnalysisResponse,
+  InvoiceDetailResponse,
+  InvoiceStatus,
+  InvoiceSummary,
   LoginRequest,
   MeResponse,
   RootResponse,
@@ -197,6 +201,46 @@ class ApiClient {
           method: "POST",
           body: formData,
         }
+      );
+    },
+  };
+
+  // -------------------------------------------------------------------------
+  // Invoices
+  // -------------------------------------------------------------------------
+
+  readonly invoices = {
+    list: (
+      orgId: string,
+      status?: InvoiceStatus,
+    ): Promise<InvoiceSummary[]> => {
+      const query = new URLSearchParams({ org_id: orgId });
+      if (status) query.set("status", status);
+      return this.request<InvoiceSummary[]>(`/invoices?${query.toString()}`);
+    },
+
+    getById: (
+      orgId: string,
+      invoiceId: string,
+    ): Promise<InvoiceDetailResponse> => {
+      const query = new URLSearchParams({ org_id: orgId });
+      return this.request<InvoiceDetailResponse>(
+        `/invoices/${encodeURIComponent(invoiceId)}?${query.toString()}`,
+      );
+    },
+
+    confirm: (
+      orgId: string,
+      invoiceId: string,
+      body: ExtractedInvoiceFields,
+    ): Promise<InvoiceDetailResponse> => {
+      const query = new URLSearchParams({ org_id: orgId });
+      return this.request<InvoiceDetailResponse>(
+        `/invoices/${encodeURIComponent(invoiceId)}/confirm?${query.toString()}`,
+        {
+          method: "PATCH",
+          json: body,
+        },
       );
     },
   };

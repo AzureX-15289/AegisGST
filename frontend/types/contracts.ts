@@ -110,6 +110,62 @@ export interface ImageAnalysisResponse {
   duplicate: boolean;
 }
 
+export type FlagSeverity = "high" | "medium" | "low";
+
+export type FlagStatus = "open" | "resolved" | "dismissed";
+
+export interface ComplianceFlag {
+  id: Uuid;
+  org_id: Uuid;
+  invoice_id: Uuid;
+  rule_id: string;
+  rule_version: string;
+  category: string;
+  amount_at_risk: AmountString;
+  explanation: string;
+  status: FlagStatus;
+  created_at: IsoDateTime;
+  severity?: FlagSeverity;
+  title?: string;
+  rule_description?: string;
+}
+
+export interface InvoiceSummary {
+  id: Uuid;
+  document_id: Uuid;
+  vendor_name: string | null;
+  vendor_gstin: string | null;
+  invoice_no: string | null;
+  invoice_date: string | null;
+  total: AmountString | null;
+  status: InvoiceStatus;
+  open_flags_count: number;
+  total_amount_at_risk: AmountString;
+  created_at: IsoDateTime;
+}
+
+export interface InvoiceDocument {
+  document_id: Uuid;
+  filename: string;
+  mime_type: string;
+  size_bytes: number;
+  created_at: IsoDateTime;
+}
+
+export interface InvoiceDetailResponse {
+  id: Uuid;
+  invoice_id: Uuid;
+  org_id: Uuid;
+  document_id: Uuid;
+  status: InvoiceStatus;
+  extracted: ExtractedInvoiceFields;
+  confidence: ExtractionConfidence;
+  flags: ComplianceFlag[];
+  created_at: IsoDateTime;
+  document: InvoiceDocument;
+  document_url?: string | null;
+}
+
 // ---------------------------------------------------------------------------
 // Health & liveness
 // ---------------------------------------------------------------------------

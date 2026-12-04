@@ -283,6 +283,7 @@ class InvoiceApiTests(unittest.TestCase):
         self.engine.dispose()
 
     def test_list_detail_and_confirm_invoice(self):
+        self.invoice.vendor_gstin = "invalid"
         evaluate_invoice(self.db, self.invoice, self.user.id)
         self.db.commit()
         list_response = self.client.get(
@@ -290,14 +291,23 @@ class InvoiceApiTests(unittest.TestCase):
         )
         self.assertEqual(list_response.status_code, 200)
         list_item = list_response.json()[0]
-        self.assertEqual(list_item["amount_at_risk"], "0.00")
-        self.assertEqual(list_item["open_flags_count"], 0)
+        self.assertEqual(list_item["id"], str(self.invoice.id))
+        self.assertEqual(list_item["document_id"], str(self.document.id))
+        self.assertEqual(list_item["total_amount_at_risk"], "18.00")
+        self.assertEqual(list_item["open_flags_count"], 1)
 
         detail_response = self.client.get(
             f"/invoices/{self.invoice.id}", params={"org_id": str(self.org.id)}
         )
         self.assertEqual(detail_response.status_code, 200)
-        self.assertEqual(detail_response.json()["document"]["filename"], "api-invoice.jpg")
+        detail = detail_response.json()
+        self.assertEqual(detail["id"], str(self.invoice.id))
+        self.assertEqual(detail["document_id"], str(self.document.id))
+        self.assertEqual(detail["document"]["filename"], "api-invoice.jpg")
+        self.assertIsNone(detail["document_url"])
+        self.assertEqual(detail["flags"][0]["rule_id"], "GST-001")
+        self.assertEqual(detail["flags"][0]["org_id"], str(self.org.id))
+        self.assertEqual(detail["flags"][0]["invoice_id"], str(self.invoice.id))
 
         confirm_response = self.client.patch(
             f"/invoices/{self.invoice.id}/confirm",
@@ -316,6 +326,7 @@ class InvoiceApiTests(unittest.TestCase):
         )
         self.assertEqual(confirm_response.status_code, 200)
         self.assertEqual(confirm_response.json()["status"], "confirmed")
+        self.assertEqual(confirm_response.json()["flags"], [])
         self.assertEqual(
             self.db.query(AuditEvent)
             .filter_by(action="invoice.confirmed", entity_id=self.invoice.id)

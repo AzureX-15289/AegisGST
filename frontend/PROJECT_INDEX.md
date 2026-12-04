@@ -11,14 +11,16 @@ Single source of truth for what exists, what is missing, and the exact order to 
 |---|---|---|
 | `backend/app/__init__.py` | Loads `.env` on package import. | complete |
 | `backend/app/db.py` | `engine`, `SessionLocal`, `Base`, `get_db()`. | complete |
-| `backend/app/models.py` | `User`, `Organization`, `Membership`, `Session`, `Document`, `Invoice`, `ExtractionCache`. | complete |
+| `backend/app/models.py` | Auth, organization, document, invoice, rule, compliance flag, and audit models. | complete |
 | `backend/app/schemas.py` | Pydantic schemas. | complete |
 | `backend/app/security.py` | Argon2id hashing, session tokens. | complete |
 | `backend/app/deps.py` | `current_user`, `require_role`. | complete |
 | `backend/app/auth.py` | `/auth/*` endpoints, cookie handling. | complete |
 | `backend/app/documents.py` | `POST /documents/upload` with dedup. | complete |
+| `backend/app/rules_engine.py` | Versioned deterministic GST/E-way rules and invoice evaluation. | complete |
+| `backend/app/invoices.py` | Membership-guarded invoice list, detail, and confirmation APIs. | complete |
 | `backend/app/gemini.py` | Extraction with fallback models, TTL cache. | complete |
-| `backend/app/main.py` | FastAPI app, CORS/origin checks, `create_all`, `/health`, `/`. | local changes verified; not redeployed |
+| `backend/app/main.py` | FastAPI app, CORS/origin checks, startup rule seeding, and route mounting. | local changes verified; not redeployed |
 | `backend/api/index.py` | Vercel entry point. | complete |
 | `backend/vercel.json` | Function config, `maxDuration: 300`. | complete |
 | `backend/requirements.txt` | Python deps. | complete |
@@ -52,8 +54,10 @@ Vercel backend env vars: `DATABASE_URL`, `GEMINI_API_KEY`, `AUTH_PEPPER`, `PYTHO
 | `frontend/app/page.tsx` | Auth-aware landing page. | complete |
 | `frontend/app/login/page.tsx` | Login form using `apiClient`. | complete |
 | `frontend/app/signup/page.tsx` | Signup form using `apiClient`. | complete |
-| `frontend/app/dashboard/page.tsx` | Protected owner dashboard. | complete; invoices route remains gated |
+| `frontend/app/dashboard/page.tsx` | Protected dashboard with upload and invoice actions. | complete |
 | `frontend/app/upload/page.tsx` | Protected invoice upload and extraction review. | implemented; live Gemini gate pending |
+| `frontend/app/invoices/page.tsx` | Protected invoice list with status filters and risk summaries. | complete; Frontend Layer 2 |
+| `frontend/app/invoices/[id]/page.tsx` | Protected rule review and invoice confirmation form. | complete; Frontend Layer 2 |
 
 Frontend Vercel env vars: `NEXT_PUBLIC_API_URL=https://aegis-gst-backend.vercel.app`
 
@@ -67,8 +71,8 @@ Live frontend: `https://aegisgst.vercel.app`
 
 | File | Purpose |
 |---|---|
-| `frontend/types/contracts.ts` | All backend request/response types. |
-| `frontend/lib/apiClient.ts` | Centralized typed API client. |
+| `frontend/types/contracts.ts` | Auth, upload, invoice, and compliance response types. |
+| `frontend/lib/apiClient.ts` | Centralized typed API client, including invoice endpoints. |
 
 ### 3.2 Shared UI primitives
 
@@ -100,10 +104,10 @@ Live frontend: `https://aegisgst.vercel.app`
 
 | File | Purpose | Backend endpoints |
 |---|---|---|
-| `frontend/app/dashboard/page.tsx` | Owner home. | none (uses `useAuth`) |
+| `frontend/app/dashboard/page.tsx` | Organization dashboard with upload and invoice links. | `useAuth` |
 | `frontend/app/upload/page.tsx` | Upload + extraction review. | `POST /documents/upload` |
-| `frontend/app/invoices/page.tsx` | Reserved shell. | — |
-| `frontend/app/invoices/[id]/page.tsx` | Reserved shell. | — |
+| `frontend/app/invoices/page.tsx` | Invoice list, status filters, and risk totals. | `GET /invoices` |
+| `frontend/app/invoices/[id]/page.tsx` | Rule flags and corrected-field confirmation. | `GET /invoices/{id}`, `PATCH /invoices/{id}/confirm` |
 | `frontend/app/notices/page.tsx` | Reserved shell. | — |
 | `frontend/app/pack/page.tsx` | Reserved shell. | — |
 | `frontend/app/settings/page.tsx` | Reserved shell. | — |
@@ -163,7 +167,7 @@ Progress: browser signup, login, reload/session persistence, logout, and protect
 
 Gate: dashboard reachable after login.
 
-Progress: the authenticated dashboard displays the current org and role, has an upload CTA, an invoices placeholder, and the Leak Ledger placeholder. The upload CTA navigates to `/upload`; multiple-org selection and owner/accountant permissions are supported. The invoices destination remains unavailable until its reserved route is added at Step 8.
+Progress: the authenticated dashboard displays the current org and role, has upload and invoice actions, and includes the Leak Ledger placeholder. The upload CTA navigates to `/upload`; multiple-org selection and owner/accountant permissions are supported. Invoice history links to the implemented `/invoices` route.
 
 ### Step 6 — Upload page
 
@@ -180,6 +184,12 @@ Gate: extraction works from the browser, not just Swagger.
 
 Progress: upload validation, local preview, org-aware access, confidence review, duplicate messaging, and API error handling are implemented. The upload contract and org-scoped duplicate response were verified with a mocked extraction; no live Gemini request was made, so the Step 6 end-to-end gate remains pending.
 
+### Frontend Layer 2 — Invoice list and deterministic rule review
+
+Progress: complete. The protected invoice list supports All, Pending review, and Confirmed filters and displays totals, open flag counts, and amount at risk. Invoice detail shows versioned rule citations and confidence-highlighted editable fields; owner/accountant confirmation re-evaluates rules and refreshes the displayed flags. Typed API methods and the wire contract cover `GET /invoices`, `GET /invoices/{id}`, and `PATCH /invoices/{id}/confirm`. Monetary form values remain strings and are parsed only for display.
+
+Verification: frontend production build and lint pass; invoice API response shapes are covered by backend tests. Live deployment and browser integration against production are not verified.
+
 ### Step 7 — Push and deploy
 
 1. `git add frontend/ && git commit -m "frontend: foundation + auth + dashboard + upload"`.
@@ -191,11 +201,11 @@ Progress: upload validation, local preview, org-aware access, confidence review,
 
 Gate: full flow works on the live URL.
 
-### Step 8 — Reserved shells
+### Step 8 — Remaining reserved shells
 
 Only after Step 7 is fully green:
 
-1. Create empty shells for `/invoices`, `/notices`, `/pack`, `/settings` — each a `<Card>Coming soon.</Card>`.
+1. Create empty shells for `/notices`, `/pack`, and `/settings` — each a `<Card>Coming soon.</Card>`. The invoice routes are now implemented as Frontend Layer 2.
 2. Reserves routes so future work just fills them in.
 
 Gate: routes exist; nothing regresses.
@@ -226,8 +236,11 @@ Working today (verify before adding):
 
 Not yet verified or implemented:
 - Valid invoice extraction against Gemini has not been exercised from the browser.
-- `/invoices`, `/invoices/[id]`, `/notices`, `/pack`, `/settings`, and accountant pages are not implemented; Step 8 remains behind the deploy gate.
+- `/notices`, `/pack`, `/settings`, and accountant pages remain unimplemented; Step 8 remains behind the deploy gate.
 - The frontend/backend changes in this worktree have not been deployed.
 
+Available backend endpoints:
+- `GET /invoices`, `GET /invoices/{id}`, and `PATCH /invoices/{id}/confirm` power Frontend Layer 2.
+
 Blocked on backend:
-- `GET /invoices`, `GET /invoices/{id}`, `GET /notices`, `POST /packs/generate`, `PATCH /orgs/{id}`, `GET /leak-ledger` — none exist yet. Frontend shells can be built but not wired until those land.
+- `GET /notices`, `POST /packs/generate`, `PATCH /orgs/{id}`, and `GET /leak-ledger` are not implemented.
