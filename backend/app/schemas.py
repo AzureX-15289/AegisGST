@@ -10,6 +10,8 @@ from pydantic import (
     field_validator,
 )
 
+from app.validation import is_valid_gstin
+
 
 class SignupRequest(BaseModel):
     email: EmailStr
@@ -61,6 +63,20 @@ class CorrectedExtractedInvoiceFields(BaseModel):
     sgst: AmountInput | None
     igst: AmountInput | None
     total: AmountInput | None
+
+    @field_validator("vendor_gstin")
+    @classmethod
+    def validate_vendor_gstin(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        gstin = value.strip()
+        if not gstin:
+            return None
+        if not is_valid_gstin(gstin):
+            raise ValueError(
+                "Enter a valid 15-character GSTIN with the correct checksum."
+            )
+        return gstin
 
     @field_validator("taxable", "cgst", "sgst", "igst", "total")
     @classmethod

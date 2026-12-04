@@ -13,6 +13,7 @@ Single source of truth for what exists, what is missing, and the exact order to 
 | `backend/app/db.py` | `engine`, `SessionLocal`, `Base`, `get_db()`. | complete |
 | `backend/app/models.py` | Auth, organization, document, invoice, supplier, trust, rule, flag, and audit models. | complete |
 | `backend/app/schemas.py` | Pydantic schemas. | complete |
+| `backend/app/validation.py` | Shared GSTIN format and checksum validation. | complete |
 | `backend/app/security.py` | Argon2id hashing, session tokens. | complete |
 | `backend/app/deps.py` | `current_user`, `require_role`. | complete |
 | `backend/app/auth.py` | `/auth/*` endpoints, cookie handling. | complete |
@@ -188,7 +189,7 @@ Progress: upload validation, local preview, org-aware access, confidence review,
 
 ### Frontend Layer 2 — Invoice list and deterministic rule review
 
-Progress: complete. The protected invoice list supports All, Pending review, and Confirmed filters and displays totals, open flag counts, and amount at risk. Invoice detail shows versioned rule citations and confidence-highlighted editable fields; owner/accountant confirmation re-evaluates rules and refreshes the displayed flags. Typed API methods and the wire contract cover `GET /invoices`, `GET /invoices/{id}`, and `PATCH /invoices/{id}/confirm`. Monetary form values remain strings and are parsed only for display.
+Progress: complete. The protected invoice list supports All, Pending review, and Extraction confirmed filters and displays totals, open flag counts, and amount at risk. Invoice detail shows versioned rule citations and confidence-highlighted editable fields; confirmation stays disabled until text lengths, GSTIN format/checksum, and amount format/range validation pass, then records extraction review and re-evaluates rules. Confirmation does not clear remaining compliance flags, which remain active on the Leak Ledger. Typed API methods and the wire contract cover `GET /invoices`, `GET /invoices/{id}`, and `PATCH /invoices/{id}/confirm`. Monetary form values remain strings and are parsed only for display.
 
 Verification: frontend production build and lint pass; invoice API response shapes are covered by backend tests. Live deployment and browser integration against production are not verified.
 

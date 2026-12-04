@@ -421,12 +421,16 @@ requested organization.
 
 The JSON body must include all nine `extracted` fields from the upload response.
 Each field may be `null`; monetary values must be decimal strings with at most two
-fractional digits. JSON numeric amounts are rejected to avoid float-based
-rounding.
+fractional digits within the supported invoice range. JSON numeric amounts are
+rejected to avoid float-based rounding. A non-empty `vendor_gstin` must have a
+valid 15-character GSTIN format and checksum; otherwise the API returns a
+field-specific `422` validation error.
 
-On success, the invoice fields are updated, status becomes `confirmed`, compliance
-rules are re-evaluated, and an append-only audit event is recorded. Response `200`
-has the same shape as the invoice detail endpoint, including the updated `flags`.
+On success, the invoice fields are updated, status becomes `confirmed` to indicate
+the extracted data was reviewed, compliance rules are re-evaluated, and an
+append-only audit event is recorded. This is not a compliance approval: any
+remaining flags stay open in the response and Leak Ledger. Response `200` has the
+same shape as the invoice detail endpoint, including the updated `flags`.
 
 ---
 

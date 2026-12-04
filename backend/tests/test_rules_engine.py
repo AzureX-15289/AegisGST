@@ -353,6 +353,28 @@ class InvoiceApiTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 422)
 
+    def test_confirm_rejects_invalid_gstin_checksum(self):
+        response = self.client.patch(
+            f"/invoices/{self.invoice.id}/confirm",
+            params={"org_id": str(self.org.id)},
+            json={
+                "vendor_name": "Acme",
+                "vendor_gstin": "27AAPFU0939F1ZA",
+                "invoice_no": "INV-1",
+                "invoice_date": "2026-01-01",
+                "taxable": "100.00",
+                "cgst": "9.00",
+                "sgst": "9.00",
+                "igst": "0.00",
+                "total": "118.00",
+            },
+        )
+
+        self.assertEqual(response.status_code, 422)
+        validation_error = response.json()["detail"][0]
+        self.assertEqual(validation_error["loc"], ["body", "vendor_gstin"])
+        self.assertIn("correct checksum", validation_error["msg"])
+
     def test_upload_creates_evaluation_and_extraction_audit_events(self):
         image_bytes = io.BytesIO()
         Image.new("RGB", (20, 20), color="white").save(image_bytes, format="JPEG")

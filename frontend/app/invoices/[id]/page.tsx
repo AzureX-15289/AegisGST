@@ -23,6 +23,9 @@ import type {
   InvoiceDetailResponse,
 } from "@/types/contracts";
 
+const GSTIN_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const GSTIN_PATTERN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+
 const invoiceFields: Array<{
   key: keyof ExtractedInvoiceFields;
   label: string;
@@ -56,6 +59,29 @@ function flagSeverityClasses(flag: ComplianceFlag) {
   return "bg-gray-100 text-gray-700";
 }
 
+function isValidGstin(value: string) {
+  const gstin = value.trim();
+  if (!GSTIN_PATTERN.test(gstin)) return false;
+
+  let total = 0;
+  for (let index = 0; index < 14; index += 1) {
+    const product =
+      GSTIN_ALPHABET.indexOf(gstin[index]) * (index % 2 === 0 ? 1 : 2);
+    total += Math.floor(product / 36) + (product % 36);
+  }
+  const expected = GSTIN_ALPHABET[(36 - (total % 36)) % 36];
+  return gstin[14] === expected;
+}
+
+function exceedsSupportedAmountRange(value: string) {
+  const unsignedValue = value.startsWith("-") ? value.slice(1) : value;
+  const [wholePart, fractionalPart = ""] = unsignedValue.split(".");
+  const whole = wholePart.replace(/^0+(?=\d)/, "");
+  if (whole.length > 12) return true;
+  if (whole.length < 12) return false;
+  return `${whole}${fractionalPart.padEnd(2, "0")}` > "99999999999999";
+}
+
 function validateInvoiceFields(fields: ExtractedInvoiceFields) {
   const errors: Record<string, string> = {};
   for (const { key, isAmount, maxLength } of invoiceFields) {
@@ -68,8 +94,17 @@ function validateInvoiceFields(fields: ExtractedInvoiceFields) {
           : `Use no more than ${maxLength} characters.`;
       continue;
     }
+    if (key === "vendor_gstin" && !isValidGstin(value)) {
+      errors[key] =
+        "Enter a valid 15-character GSTIN with the correct checksum.";
+      continue;
+    }
     if (isAmount && !/^-?\d+(?:\.\d{1,2})?$/.test(value)) {
       errors[key] = "Enter a valid amount with up to 2 decimal places.";
+      continue;
+    }
+    if (isAmount && exceedsSupportedAmountRange(value)) {
+      errors[key] = "This amount is outside the supported invoice range.";
     }
   }
   return errors;
@@ -162,6 +197,13 @@ export default function InvoiceDetailPage() {
       ),
     [invoice],
   );
+  const validationErrors = useMemo(
+    () => (fields ? validateInvoiceFields(fields) : {}),
+    [fields],
+  );
+  const hasValidationErrors =
+    Object.keys(validationErrors).length > 0 ||
+    Object.keys(fieldErrors).length > 0;
 
   function updateField(key: keyof ExtractedInvoiceFields, value: string) {
     setFields((current) =>
@@ -180,8 +222,9 @@ export default function InvoiceDetailPage() {
     event.preventDefault();
     if (!currentOrg || !invoice || !fields || saving) return;
     const localFieldErrors = validateInvoiceFields(fields);
-    if (Object.keys(localFieldErrors).length > 0) {
-      setFieldErrors(localFieldErrors);
+    const allFieldErrors = { ...fieldErrors, ...localFieldErrors };
+    if (Object.keys(allFieldErrors).length > 0) {
+      setFieldErrors(allFieldErrors);
       setError("Please correct the highlighted fields before confirming.");
       return;
     }
@@ -272,7 +315,9 @@ export default function InvoiceDetailPage() {
           </div>
           {invoice && (
             <span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-medium capitalize text-gray-700">
-              {invoice.status.replaceAll("_", " ")}
+              {invoice.status === "confirmed"
+                ? "Extraction confirmed"
+                : invoice.status.replaceAll("_", " ")}
             </span>
           )}
         </div>
@@ -292,7 +337,10 @@ export default function InvoiceDetailPage() {
 
       {invoice && fields && (
         <div className="grid items-start gap-6 lg:grid-cols-2">
-          <Card title="Deterministic compliance flags">
+          <Card
+            title="Deterministic compliance flags"
+            subtitle="These findings remain active until their underlying issues are corrected or verified."
+          >
             {invoice.flags.length === 0 ? (
               <p className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm font-medium text-green-800">
                 No compliance issues detected
@@ -352,7 +400,7 @@ export default function InvoiceDetailPage() {
 
           <Card
             title="Review extracted fields"
-            subtitle="Correct any values before confirming and re-running the rules."
+            subtitle="Confirming records that these extracted fields were reviewed; it does not clear open compliance flags."
           >
             <form
               className="space-y-4"
@@ -378,7 +426,7 @@ export default function InvoiceDetailPage() {
                       value={value ?? ""}
                       disabled={!canConfirm || saving}
                       onChange={(event) => updateField(key, event.target.value)}
-                      error={fieldErrors[key]}
+                      error={fieldErrors[key] ?? validationErrors[key]}
                       className={
                         needsReview
                           ? "border-amber-400 focus:border-amber-500 focus:ring-amber-100"
@@ -401,9 +449,10 @@ export default function InvoiceDetailPage() {
                 <Button
                   type="submit"
                   loading={saving}
+                  disabled={hasValidationErrors}
                   fullWidth
                 >
-                  Confirm &amp; Re-evaluate Rules
+                  Confirm extracted fields &amp; re-evaluate rules
                 </Button>
               ) : (
                 <p className="rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-600">

@@ -16,7 +16,7 @@ type StatusFilter = "all" | "pending_review" | "confirmed";
 const statusTabs: Array<{ value: StatusFilter; label: string }> = [
   { value: "all", label: "All" },
   { value: "pending_review", label: "Pending review" },
-  { value: "confirmed", label: "Confirmed" },
+  { value: "confirmed", label: "Extraction confirmed" },
 ];
 
 function formatRupees(value: string | null) {
@@ -30,6 +30,7 @@ function formatRupees(value: string | null) {
 }
 
 function statusLabel(status: InvoiceStatus) {
+  if (status === "confirmed") return "Extraction confirmed";
   return status.replaceAll("_", " ");
 }
 

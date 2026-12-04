@@ -194,6 +194,13 @@ Behavior: red banner, dismiss button, optional "Try again" that calls `onRetry`.
   - "Upload a bill" link to `/upload`, "View invoices" link to `/invoices`, and GSTR-2B reconciliation for owners and accountants.
 - Actions: "Log out" button.
 
+### `/invoices/[id]`
+
+- Auth: required. Load the invoice and its current compliance flags for the selected organization.
+- Editable extracted fields show validation errors as the user edits them.
+- Keep confirmation disabled while any field fails the API's length, GSTIN format/checksum, amount-format, or amount-range validation. Null values remain allowed where the API contract allows them.
+- Submission revalidates the fields before calling `PATCH /invoices/{id}/confirm`; the backend remains the final validator. Confirmation records review of extracted data only. Open compliance flags remain active and are re-evaluated, but do not independently block confirmation.
+
 ### `/upload`
 
 - Auth: required.
