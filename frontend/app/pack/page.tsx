@@ -9,6 +9,7 @@ import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { ApiError, api } from "@/lib/apiClient";
 import { formatRupees } from "@/lib/formatters";
 import { useAuth } from "@/lib/authContext";
+import { useT } from "@/lib/i18n";
 import type {
   AuditEventItem,
   FilingSimulationResponse,
@@ -35,6 +36,7 @@ export default function PackPage() {
     t,
     refresh,
   } = useAuth();
+  const tr = useT();
   const [ledger, setLedger] = useState<LeakLedgerResponse | null>(null);
   const [ledgerLoading, setLedgerLoading] = useState(true);
   const [ledgerError, setLedgerError] = useState<string | null>(null);
@@ -230,14 +232,14 @@ export default function PackPage() {
 
       {ledgerError && (
         <ErrorBanner
-          message={ledgerError}
+          message={tr(ledgerError)}
           onDismiss={() => setLedgerError(null)}
           onRetry={retryLedgerLoad}
         />
       )}
       {downloadError && (
         <ErrorBanner
-          message={downloadError}
+          message={tr(downloadError)}
           onDismiss={() => setDownloadError(null)}
         />
       )}
@@ -251,7 +253,7 @@ export default function PackPage() {
       )}
       {filingError && (
         <ErrorBanner
-          message={filingError}
+          message={tr(filingError)}
           onDismiss={() => setFilingError(null)}
         />
       )}
@@ -265,7 +267,7 @@ export default function PackPage() {
           </p>
         ) : (
           <p className="text-sm text-gray-600">
-            {ledgerError ?? "Exposure information is unavailable."}
+            {tr(ledgerError ?? "Exposure information is unavailable.")}
           </p>
         )}
       </Card>
@@ -306,40 +308,40 @@ export default function PackPage() {
           loading={filingLoading}
           onClick={() => void handleSimulateFiling()}
         >
-          Simulate GST Filing
+          {tr("Simulate GST Filing")}
         </Button>
       )}
 
       {filingReceipt?.orgId === currentOrg.org_id && (
-        <Card title="Simulated filing receipt">
+        <Card title={tr("Simulated filing receipt")}>
           <dl className="grid gap-4 sm:grid-cols-2">
             <div>
-              <dt className="text-sm text-gray-500">Simulated ARN</dt>
+              <dt className="text-sm text-gray-500">{tr("Simulated ARN")}</dt>
               <dd className="mt-1 break-all font-mono font-semibold text-gray-950">
                 {filingReceipt.response.arn}
               </dd>
             </div>
             <div>
-              <dt className="text-sm text-gray-500">Status</dt>
+              <dt className="text-sm text-gray-500">{tr("Status")}</dt>
               <dd className="mt-1 font-semibold text-gray-950">
                 {filingReceipt.response.status}
               </dd>
             </div>
             <div>
-              <dt className="text-sm text-gray-500">Open flags at filing</dt>
+              <dt className="text-sm text-gray-500">{tr("Open flags at filing")}</dt>
               <dd className="mt-1 font-semibold text-gray-950">
                 {filingReceipt.response.open_flags_at_filing}
               </dd>
             </div>
             <div>
-              <dt className="text-sm text-gray-500">Filed at</dt>
+              <dt className="text-sm text-gray-500">{tr("Filed at")}</dt>
               <dd className="mt-1 text-sm text-gray-800">
                 {formatAuditTimestamp(filingReceipt.response.filed_at, locale)}
               </dd>
             </div>
           </dl>
           <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">
-            {filingReceipt.response.disclaimer}
+            {tr(filingReceipt.response.disclaimer)}
           </p>
         </Card>
       )}
@@ -353,18 +355,18 @@ export default function PackPage() {
       )}
 
       <Card
-        title="Append-Only Audit Trail"
-        subtitle="Latest 50 recorded events for this organization."
+        title={tr("Append-Only Audit Trail")}
+        subtitle={tr("Latest 50 recorded events for this organization.")}
       >
         {auditListLoading ? (
-          <LoadingSpinner label="Loading audit events..." />
+          <LoadingSpinner label={tr("Loading audit events...")} />
         ) : auditError ? (
           <p className="text-sm text-gray-600">
-            Audit events are unavailable. Use the error message above to retry.
+            {tr("Audit events are unavailable. Use the error message above to retry.")}
           </p>
         ) : auditEvents.length === 0 ? (
           <p className="text-sm text-gray-600">
-            No audit events have been recorded for this organization.
+            {tr("No audit events have been recorded for this organization.")}
           </p>
         ) : (
           <ol className="space-y-3">
@@ -388,11 +390,13 @@ export default function PackPage() {
                   </time>
                 </div>
                 <p className="mt-2 break-all text-xs text-gray-500">
-                  Actor: {event.actor_user_id ?? "System"}
+                  {tr("Actor: {actor}", {
+                    actor: event.actor_user_id ?? tr("System"),
+                  })}
                 </p>
                 <details className="mt-3">
                   <summary className="cursor-pointer text-sm font-medium text-blue-700">
-                    Event metadata
+                    {tr("Event metadata")}
                   </summary>
                   <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-gray-50 p-3 text-xs text-gray-700">
                     {JSON.stringify(event.metadata_json, null, 2)}

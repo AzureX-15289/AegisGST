@@ -21,6 +21,19 @@ def current_user(
         raise HTTPException(401, "user not found")
     return user
 
+
+def require_client_user(user: User = Depends(current_user)) -> User:
+    if user.account_type != "client":
+        raise HTTPException(403, "This feature is available to client accounts only.")
+    return user
+
+
+def require_ca_user(user: User = Depends(current_user)) -> User:
+    if user.account_type != "ca":
+        raise HTTPException(403, "This feature is available to CA accounts only.")
+    return user
+
+
 def require_role(org_id: UUID, roles: list[str]):
     def dep(
         user: User = Depends(current_user),

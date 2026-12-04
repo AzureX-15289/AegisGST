@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/Textarea";
 import { ApiError, api } from "@/lib/apiClient";
 import { daysUntilDate, formatLocalDate, formatRupees } from "@/lib/formatters";
 import { useAuth } from "@/lib/authContext";
+import { useT } from "@/lib/i18n";
 import type { NoticeItem, NoticeStatus } from "@/types/contracts";
 
 const MAX_NOTICE_SIZE = 20 * 1024 * 1024;
@@ -47,6 +48,7 @@ export default function NoticesPage() {
     t,
     refresh,
   } = useAuth();
+  const tr = useT();
   const [notices, setNotices] = useState<NoticeItem[]>([]);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -245,7 +247,7 @@ export default function NoticesPage() {
 
       {error && (
         <ErrorBanner
-          message={error}
+          message={tr(error)}
           onDismiss={() => setError(null)}
           onRetry={errorKind === "load" ? retryNoticeLoad : undefined}
         />

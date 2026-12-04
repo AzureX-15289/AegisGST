@@ -8,7 +8,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session as DBSession
 
 from app.db import get_db
-from app.deps import current_user, require_role
+from app.deps import current_user, require_client_user, require_role
 from app.gemini import normalize_confidence
 from app.models import (
     AuditEvent,
@@ -21,7 +21,11 @@ from app.models import (
 from app.rules_engine import evaluate_invoice
 from app.schemas import CorrectedExtractedInvoiceFields
 
-router = APIRouter(prefix="/invoices", tags=["invoices"])
+router = APIRouter(
+    prefix="/invoices",
+    tags=["invoices"],
+    dependencies=[Depends(require_client_user)],
+)
 READ_ROLES = ["owner", "accountant", "reviewer"]
 CONFIRM_ROLES = ["owner", "accountant"]
 ZERO_MONEY = Decimal("0.00")

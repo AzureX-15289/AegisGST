@@ -14,6 +14,7 @@ from starlette.responses import Response as StarletteResponse
 from app.db import Base, SessionLocal, engine
 from app import models as _models  # noqa: F401
 from app.auth import router as auth_router
+from app.ca import router as ca_router
 from app.documents import router as documents_router
 from app.invoices import router as invoices_router
 from app.ledger import router as ledger_router
@@ -21,6 +22,7 @@ from app.notices import router as notices_router
 from app.packs import router as packs_router
 from app.phase5 import router as phase5_router
 from app.rules_engine import seed_rules
+from app.supplier_disputes import router as supplier_disputes_router
 
 
 @asynccontextmanager
@@ -64,15 +66,36 @@ async def validate_write_origin(
 
 
 Base.metadata.create_all(bind=engine)
-
+if engine.dialect.name == "postgresql":
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS "
+                "account_type VARCHAR NOT NULL DEFAULT 'client'"
+            )
+        )
+        connection.execute(
+            text("ALTER TABLE users ADD COLUMN IF NOT EXISTS ca_code VARCHAR")
+        )
+        connection.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_ca_code_unique "
+                "ON users (ca_code)"
+            )
+        )
+        connection.execute(
+            text("ALTER TABLE audit_events ALTER COLUMN org_id DROP NOT NULL")
+        )
 
 app.include_router(auth_router)
+app.include_router(ca_router)
 app.include_router(documents_router)
 app.include_router(invoices_router)
 app.include_router(ledger_router)
 app.include_router(notices_router)
 app.include_router(packs_router)
 app.include_router(phase5_router)
+app.include_router(supplier_disputes_router)
 
 @app.get("/health")
 def health():

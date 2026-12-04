@@ -9,13 +9,19 @@
 //   const res = await api.vision.analyzeImage(orgId, file);
 
 import type {
+  AssignedCasResponse,
   AuthLogoutResponse,
   AuthOkResponse,
   ApiFieldValidationError,
   AccountantOrgSummary,
   AuditEventItem,
+  CaAssignmentResponse,
+  CaClientDetail,
+  CaClientSummary,
+  ChangePasswordRequest,
   DemoSeedResponse,
   ExtractedInvoiceFields,
+  ForgotPasswordResponse,
   FilingSimulationResponse,
   Gstr2bReconcileResponse,
   HealthResponse,
@@ -28,9 +34,13 @@ import type {
   MeResponse,
   NoticeItem,
   NoticeReplyApproval,
+  ProfileUpdateRequest,
   RootResponse,
+  ResetPasswordRequest,
   SignupRequest,
+  SupplierDisputeResponse,
   SupplierTrustResponse,
+  MeUser,
 } from "@/types/contracts";
 import type { ApiErrorBody } from "@/types/contracts";
 
@@ -285,7 +295,7 @@ class ApiClient {
       typeof FormData !== "undefined" && init?.body instanceof FormData;
     const signal =
       requestInit.signal ??
-      AbortSignal.timeout(isMultipart ? 60_000 : 25_000);
+      AbortSignal.timeout(isMultipart ? 90_000 : 25_000);
     let res: Response;
     let text: string;
     try {
@@ -434,6 +444,30 @@ class ApiClient {
         clearTimeout(timeoutId);
       }
     },
+
+    changePassword: (body: ChangePasswordRequest): Promise<AuthOkResponse> =>
+      this.request<AuthOkResponse>("/auth/change-password", {
+        method: "POST",
+        json: body,
+      }),
+
+    updateProfile: (body: ProfileUpdateRequest): Promise<MeUser> =>
+      this.request<MeUser>("/auth/profile", {
+        method: "PATCH",
+        json: body,
+      }),
+
+    forgotPassword: (email: string): Promise<ForgotPasswordResponse> =>
+      this.request<ForgotPasswordResponse>("/auth/forgot-password", {
+        method: "POST",
+        json: { email },
+      }),
+
+    resetPassword: (body: ResetPasswordRequest): Promise<AuthOkResponse> =>
+      this.request<AuthOkResponse>("/auth/reset-password", {
+        method: "POST",
+        json: body,
+      }),
   };
 
   // -------------------------------------------------------------------------
@@ -592,6 +626,66 @@ class ApiClient {
   readonly accountant = {
     overview: (): Promise<AccountantOrgSummary[]> =>
       this.request<AccountantOrgSummary[]>("/accountant/overview"),
+  };
+
+  readonly ca = {
+    assign: (orgId: string, identifier: string): Promise<CaAssignmentResponse> =>
+      this.request<CaAssignmentResponse>(
+        `/orgs/${encodeURIComponent(orgId)}/assign-ca`,
+        { method: "POST", json: { identifier } },
+      ),
+
+    assignedCas: (orgId: string): Promise<AssignedCasResponse> =>
+      this.request<AssignedCasResponse>(
+        `/orgs/${encodeURIComponent(orgId)}/assigned-cas`,
+      ),
+
+    revoke: (orgId: string, targetId: string): Promise<{ ok: true }> =>
+      this.request<{ ok: true }>(
+        `/orgs/${encodeURIComponent(orgId)}/assign-ca/${encodeURIComponent(targetId)}`,
+        { method: "DELETE" },
+      ),
+
+    redeemInvite: (inviteCode: string): Promise<{ ok: true; org_id: string }> =>
+      this.request<{ ok: true; org_id: string }>("/ca/redeem-invite", {
+        method: "POST",
+        json: { invite_code: inviteCode },
+      }),
+
+    clients: (): Promise<CaClientSummary[]> =>
+      this.request<CaClientSummary[]>("/ca/clients"),
+
+    clientSummary: (orgId: string): Promise<CaClientDetail> =>
+      this.request<CaClientDetail>(
+        `/ca/clients/${encodeURIComponent(orgId)}/summary`,
+      ),
+
+    downloadPack: (orgId: string): Promise<void> =>
+      this.downloadBlob(
+        `/ca/clients/${encodeURIComponent(orgId)}/pack`,
+        "aegisgst-client-audit-pack.pdf",
+      ),
+  };
+
+  readonly supplierDisputes = {
+    create: (
+      orgId: string,
+      invoiceId: string,
+      supplierPhone: string,
+      flagId?: string,
+    ): Promise<SupplierDisputeResponse> => {
+      const query = new URLSearchParams({ org_id: orgId });
+      return this.request<SupplierDisputeResponse>(
+        `/invoices/${encodeURIComponent(invoiceId)}/supplier-disputes?${query.toString()}`,
+        {
+          method: "POST",
+          json: {
+            supplier_phone: supplierPhone,
+            ...(flagId ? { flag_id: flagId } : {}),
+          },
+        },
+      );
+    },
   };
 
   readonly filings = {

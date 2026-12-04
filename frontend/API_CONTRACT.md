@@ -29,7 +29,7 @@ There is NO `/api` prefix. Routes are at the root: `/health`, `/auth/login`, `/d
 
 The frontend `apiClient` always sets `credentials: "include"`. Application pages must use this client rather than calling `fetch()` directly.
 
-The client applies a 25-second timeout to ordinary requests and a 60-second timeout to multipart requests. A caller-provided `AbortSignal` takes precedence. Timeout errors are shown as a retryable, human-readable message.
+The client applies a 25-second timeout to ordinary requests and a 90-second timeout to multipart requests. A caller-provided `AbortSignal` takes precedence. Timeout errors are shown as a retryable, human-readable message.
 
 ---
 
@@ -95,6 +95,7 @@ Status codes:
 | 404 | Route not found or resource missing |
 | 409 | Conflict (email already registered or resolved notice cannot be approved) |
 | 422 | Request body failed validation |
+| 429 | Login rate limit reached; check the `Retry-After` header |
 | 500 | Unhandled server error |
 | 502 | Upstream extraction provider failed |
 
@@ -138,11 +139,14 @@ Request body (`Content-Type: application/json`):
 {
   "email": "owner@example.com",
   "password": "min-8-chars",
+  "account_type": "client",
   "org_name": "Sharma Steel"
 }
 ```
 
-Constraints: `password` min length 8, `org_name` min length 1, `email` must be a valid email.
+`account_type` is `"client"` (default) or `"ca"`. Client accounts require
+`org_name`; CA accounts omit it and receive a unique `ca_code`. Passwords must
+contain at least 8 characters and email must be valid.
 
 Response `200`:
 
@@ -153,7 +157,10 @@ Response `200`:
 Response `409`: `{ "detail": "email already registered" }`
 Response `422`: validation array.
 
-Side effects: creates `users` row, `organizations` row, `memberships` row with `role='owner'`, `sessions` row, sets `session` cookie.
+Client signup creates a user, organization, owner membership, session, and
+cookie. CA signup creates a CA user without a personal organization, assigns a
+unique code such as `CA-SHAR-4829`, and links pending invites addressed to that
+email as `ca_viewer` memberships.
 
 ---
 
@@ -166,9 +173,14 @@ Request body (`Content-Type: application/json`):
 ```json
 {
   "email": "owner@example.com",
-  "password": "min-8-chars"
+  "password": "min-8-chars",
+  "expected_account_type": "client"
 }
 ```
+
+`expected_account_type` is optional and may be `"client"` or `"ca"`. The
+`/login` page sends `"client"` and `/ca/login` sends `"ca"`; a mismatch returns
+`403` without creating a session.
 
 Response `200`:
 
@@ -177,6 +189,9 @@ Response `200`:
 ```
 
 Response `401`: `{ "detail": "invalid email or password" }`
+Response `429`: login attempts are rate-limited to 15 per five minutes for each
+client-IP and lowercased-email pair. The response includes a `Retry-After` header.
+This limiter is process-local; it is not shared across serverless instances.
 
 Side effects: creates a new `sessions` row, overwrites `session` cookie.
 
@@ -207,7 +222,9 @@ Response `200`:
   "user": {
     "id": "91714a1b-f384-4845-a171-4fe2f7cc58ba",
     "email": "owner@example.com",
-    "locale": "en"
+    "locale": "en",
+    "account_type": "client",
+    "ca_code": null
   },
   "memberships": [
     {
@@ -224,7 +241,54 @@ Response `401`: `{ "detail": "not authenticated" }` or `{ "detail": "session exp
 Notes:
 - `user.id` and `memberships[].org_id` are UUID strings.
 - `user.locale` is a string like `"en"` or `"hi"`. Default `"en"`.
-- `role` is one of `"owner"`, `"accountant"`, `"reviewer"`.
+- `role` is one of `"owner"`, `"accountant"`, `"reviewer"`, or `"ca_viewer"`.
+- `account_type` is `"client"` or `"ca"`; `ca_code` is `null` for clients.
+
+### `POST /auth/change-password`
+
+Requires a session cookie. Body:
+
+```json
+{ "current_password": "current-value", "new_password": "at-least-8-chars" }
+```
+
+Verifies the current Argon2id hash, saves the new hash, and appends
+`auth.password_changed`. An incorrect current password returns `400`.
+
+### `PATCH /auth/profile`
+
+Requires a session cookie. Body:
+
+```json
+{ "locale": "hi" }
+```
+
+`locale` is one of `en`, `hi`, `kn`, `ta`, `mr`, or `te`. Returns the updated
+user object with `id`, `email`, `locale`, `account_type`, and nullable `ca_code`;
+appends `auth.profile_updated`.
+
+### `POST /auth/forgot-password` and `POST /auth/reset-password`
+
+Forgot-password accepts `{ "email": "owner@example.com" }`. A six-digit code is
+stored as a peppered SHA-256 digest and expires after 15 minutes. In local and
+prototype environments, the response includes `demo_reset_code`; production
+sends the code using configured `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`,
+`SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, and optional `SMTP_USE_SSL=true`. Unknown
+emails receive a generic `{ "ok": true }` response.
+
+Reset-password accepts:
+
+```json
+{
+  "email": "owner@example.com",
+  "reset_code": "123456",
+  "new_password": "at-least-8-chars"
+}
+```
+
+The code is one-time-use. Invalid or expired codes return `400`; successful
+resets update the Argon2id password hash and append
+`auth.password_reset_completed`.
 
 ---
 
@@ -311,9 +375,20 @@ Response `422`: missing `org_id` query param or missing `file` field.
 Response `502`: `{ "detail": "extraction failed: <upstream reason>" }`
 
 Performance:
-- First upload of a new image: 3–45 s (Gemini round-trip + retries).
+- First upload of a new image: up to 20 s (bounded Gemini calls and retry/fallback).
 - Re-upload of the same image (cache hit): <100 ms.
 - Cache is Postgres-backed — survives Vercel cold starts.
+- The browser compresses selected invoice images to at most 1280 pixels wide
+  and JPEG quality 0.82 before calling the typed API client. The 10 MB limit is
+  still checked against the selected file before compression.
+
+Gemini extraction accepts comma-separated `GEMINI_API_KEY` values and rotates
+keys across attempts. Each upstream call is capped at 12 seconds; retryable
+HTTP 429/503 responses use a 0.5-second backoff. The combined key/model
+retry-and-fallback loop has a 20-second deadline and cascades from
+`gemini-3.8-flash` to `gemini-3.5-flash-lite`. The backend Vercel function is
+configured with `maxDuration: 300`, leaving the extraction budget below the
+platform function limit.
 
 ---
 
@@ -447,6 +522,7 @@ Returns all open compliance flags for the organization, sorted by descending
 {
   "total_at_risk": "1800.00",
   "active_issues_count": 1,
+  "credit_readiness_score": 90,
   "items": [
     {
       "flag_id": "flag-uuid",
@@ -465,6 +541,11 @@ Returns all open compliance flags for the organization, sorted by descending
   ]
 }
 ```
+
+`credit_readiness_score` is a deterministic operational indicator from 0 to 100,
+not a lender or credit-bureau rating. It starts at 100, subtracts 10 points per
+open flag (maximum 60), and subtracts 4 points per complete ₹10,000 exposure
+band (maximum 40).
 
 ---
 
@@ -529,6 +610,10 @@ The backend uses Gemini to extract notice facts, provide a plain-language
 explanation in the user's locale, and draft a reply for human review. The model
 does not determine compliance status or deadlines; dates and demanded amounts
 are parsed and stored as `date` and `Decimal`.
+The original file bytes are SHA-256 deduplicated in the persistent extraction
+cache, scoped by locale and prompt version. A cache hit skips image processing
+and Gemini, but still creates a new notice record and `notice.triaged` audit
+event for each upload.
 
 Response `200`:
 
@@ -624,6 +709,63 @@ The shared locale switch supports English, Hindi, Kannada, Tamil, Marathi, and
 Telugu. Owner-facing navigation and Layer 4 labels use a GST glossary dictionary
 for GST, ITC, GSTIN, and GSTR-2B. Rule identifiers such as `GST-001` and
 `RECON-001` remain canonical and are never translated.
+The same locale context applies across landing, authentication, client, notice,
+audit-pack, account, settings, and CA workspace pages. English and Hindi have
+full UI phrase dictionaries; regional locales fall back to English for phrases
+without a regional translation. Legal identifiers and source records are kept
+canonical.
+
+---
+
+## CA Code Firewall, account recovery, and supplier disputes
+
+Client-only routes reject CA accounts even when a CA knows an organization ID.
+This firewall covers document uploads, invoice APIs, notices, the Leak Ledger,
+GSTR-2B reconciliation, audit-pack generation, accountant overview, simulated
+filing, and demo seeding. CA routes separately require `account_type="ca"` and
+an active `ca_viewer` membership for the requested organization.
+
+### Client owner CA access
+
+- `POST /orgs/{org_id}/assign-ca` accepts `{ "identifier": "CA-SHAR-4829" }`
+  or a CA email. Existing CA accounts are assigned immediately. Otherwise the
+  response contains `status: "pending"`, an `invite_id`, and a shareable
+  `AEGIS-####` invite code.
+- `GET /orgs/{org_id}/assigned-cas` returns `assigned_cas` and
+  `pending_invites`; owner membership is required.
+- `DELETE /orgs/{org_id}/assign-ca/{target_id}` revokes an active CA membership
+  or pending invite and appends `ca.revoked`.
+
+The CA can redeem a pending invite via `POST /ca/redeem-invite` with
+`{ "invite_code": "AEGIS-8492" }`. Invites addressed to an email are bound to
+that email. Signup and login also auto-link pending invites matching the CA
+account's email. All assignment and redemption actions are audited.
+
+### CA workspace
+
+- `GET /ca/clients` lists active assigned organizations by descending open
+  exposure.
+- `GET /ca/clients/{org_id}/summary` returns organization totals, credit
+  readiness, sanitized open flags, and supplier trust scores. It omits
+  `document_id`, document URLs, and raw OCR.
+- `POST /ca/clients/{org_id}/pack` streams an `application/pdf` audit pack and
+  appends `ca.pack_downloaded`.
+
+### WhatsApp supplier dispute draft
+
+`POST /invoices/{invoice_id}/supplier-disputes?org_id={uuid}` requires an owner
+or accountant client membership and an open flag on that invoice. Body:
+
+```json
+{ "supplier_phone": "9876543210", "flag_id": "optional-flag-uuid" }
+```
+
+The API strips non-digits and normalizes 10-digit Indian mobile numbers,
+0-prefixed Indian mobile numbers, and international numbers into E.164 format.
+For example, `9876543210`, `09876543210`, and `+91 98765 43210` normalize to
+`+919876543210`. The endpoint stores an audited `draft`, returns the factual
+draft text and a `https://wa.me/` link, and does not send any message. A user
+must open WhatsApp and explicitly choose to send it.
 
 ---
 

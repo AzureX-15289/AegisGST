@@ -5,13 +5,17 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session as DBSession
 
 from app.db import get_db
-from app.deps import current_user, require_role
+from app.deps import current_user, require_client_user, require_role
 from app.documents import _compress_image
-from app.gemini import ExtractionError, extract_notice
+from app.gemini import ExtractionError, extract_notice, get_cached_notice
 from app.models import AuditEvent, Notice, User
 from app.schemas import NoticeReplyApproval
 
-router = APIRouter(prefix="/notices", tags=["notices"])
+router = APIRouter(
+    prefix="/notices",
+    tags=["notices"],
+    dependencies=[Depends(require_client_user)],
+)
 READ_ROLES = ["owner", "accountant", "reviewer"]
 WRITE_ROLES = ["owner", "accountant"]
 MAX_NOTICE_SIZE = 20 * 1024 * 1024
@@ -56,7 +60,11 @@ def upload_notice(
     if not source:
         raise HTTPException(status_code=400, detail="Notice file is empty.")
 
-    if content_type == "application/pdf":
+    extracted = get_cached_notice(source, user.locale, db)
+    if extracted is not None:
+        data = source
+        mime_type = content_type
+    elif content_type == "application/pdf":
         if not source.startswith(b"%PDF-"):
             raise HTTPException(status_code=400, detail="The uploaded PDF is invalid.")
         data = source
@@ -71,13 +79,20 @@ def upload_notice(
             ) from exc
         mime_type = "image/jpeg"
 
-    try:
-        extracted = extract_notice(data, mime_type, user.locale)
-    except ExtractionError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="Could not read this notice. Try another file or retry.",
-        ) from exc
+    if extracted is None:
+        try:
+            extracted = extract_notice(
+                data,
+                mime_type,
+                user.locale,
+                db,
+                cache_key_bytes=source,
+            )
+        except ExtractionError as exc:
+            raise HTTPException(
+                status_code=502,
+                detail="Could not read this notice. Try another file or retry.",
+            ) from exc
 
     notice = Notice(
         org_id=org_id,

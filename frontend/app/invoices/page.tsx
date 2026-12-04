@@ -9,6 +9,7 @@ import { ErrorBanner } from "@/components/ui/ErrorBanner";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { ApiError, api } from "@/lib/apiClient";
 import { useAuth } from "@/lib/authContext";
+import { useT } from "@/lib/i18n";
 import type { InvoiceStatus, InvoiceSummary } from "@/types/contracts";
 
 type StatusFilter = "all" | "pending_review" | "confirmed";
@@ -19,11 +20,20 @@ const statusTabs: Array<{ value: StatusFilter; label: string }> = [
   { value: "confirmed", label: "Extraction confirmed" },
 ];
 
-function formatRupees(value: string | null) {
+const LOCALE_TAGS = {
+  en: "en-IN",
+  hi: "hi-IN",
+  kn: "kn-IN",
+  ta: "ta-IN",
+  mr: "mr-IN",
+  te: "te-IN",
+} as const;
+
+function formatRupees(value: string | null, locale: keyof typeof LOCALE_TAGS) {
   if (value === null) return "—";
   const amount = Number.parseFloat(value);
   if (!Number.isFinite(amount)) return value;
-  return new Intl.NumberFormat("en-IN", {
+  return new Intl.NumberFormat(LOCALE_TAGS[locale], {
     style: "currency",
     currency: "INR",
   }).format(amount);
@@ -41,12 +51,13 @@ function statusClasses(status: InvoiceStatus) {
 }
 
 function InvoiceLink({ invoice }: { invoice: InvoiceSummary }) {
+  const t = useT();
   return (
     <Link
       href={`/invoices/${invoice.id}`}
       className="font-medium text-blue-700 underline decoration-blue-300 underline-offset-2 hover:text-blue-900"
     >
-      {invoice.vendor_name || invoice.invoice_no || "Review invoice"}
+      {invoice.vendor_name || invoice.invoice_no || t("Review invoice")}
     </Link>
   );
 }
@@ -57,9 +68,11 @@ export default function InvoicesPage() {
     user,
     currentOrg,
     loading: authLoading,
+    locale,
     slowWakeup,
     refresh,
   } = useAuth();
+  const t = useT();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [invoices, setInvoices] = useState<InvoiceSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -80,12 +93,12 @@ export default function InvoicesPage() {
       setError(
         requestError instanceof Error
           ? requestError.message
-          : "Unable to load invoices. Please try again.",
+          : t("Unable to load invoices. Please try again."),
       );
     } finally {
       setLoading(false);
     }
-  }, [currentOrg, refresh, router, statusFilter]);
+  }, [currentOrg, refresh, router, statusFilter, t]);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -115,7 +128,7 @@ export default function InvoicesPage() {
         setError(
           requestError instanceof Error
             ? requestError.message
-            : "Unable to load invoices. Please try again.",
+            : t("Unable to load invoices. Please try again."),
         );
       })
       .finally(() => {
@@ -124,7 +137,7 @@ export default function InvoicesPage() {
     return () => {
       active = false;
     };
-  }, [authLoading, currentOrg, refresh, router, statusFilter, user]);
+  }, [authLoading, currentOrg, refresh, router, statusFilter, t, user]);
 
   if (authLoading) {
     return (
@@ -132,8 +145,8 @@ export default function InvoicesPage() {
         <LoadingSpinner
           label={
             slowWakeup
-              ? "Waking up compliance server (first load takes ~15s)..."
-              : "Checking your session..."
+              ? t("Waking up compliance server (first load takes ~15s)...")
+              : t("Checking your session...")
           }
         />
       </main>
@@ -142,21 +155,21 @@ export default function InvoicesPage() {
   if (!user) {
     return (
       <main className="flex min-h-[50vh] items-center justify-center p-8">
-        <LoadingSpinner label="Redirecting to login..." />
+        <LoadingSpinner label={t("Redirecting to login...")} />
       </main>
     );
   }
   if (!currentOrg) {
     return (
       <main className="flex min-h-[50vh] items-center justify-center p-8">
-        <LoadingSpinner label="Redirecting to your dashboard..." />
+        <LoadingSpinner label={t("Redirecting to your dashboard...")} />
       </main>
     );
   }
   if (loading) {
     return (
       <main className="flex min-h-[50vh] items-center justify-center p-8">
-        <LoadingSpinner label="Loading invoices..." />
+        <LoadingSpinner label={t("Loading invoices...")} />
       </main>
     );
   }
@@ -168,18 +181,19 @@ export default function InvoicesPage() {
           href="/dashboard"
           className="text-sm font-medium text-blue-700 underline"
         >
-          Back to dashboard
+          {t("Back to dashboard")}
         </Link>
-        <h1 className="mt-3 text-2xl font-bold text-gray-950">Invoices</h1>
+        <h1 className="mt-3 text-2xl font-bold text-gray-950">{t("Invoices")}</h1>
         <p className="mt-1 text-sm text-gray-600">
-          Review extracted invoices and deterministic compliance flags for{" "}
-          {currentOrg?.org_name}.
+          {t("Review extracted invoices and deterministic compliance flags for {org}.", {
+            org: currentOrg.org_name,
+          })}
         </p>
       </header>
 
       {error && (
         <ErrorBanner
-          message={error}
+          message={t(error)}
           onDismiss={() => setError(null)}
           onRetry={() => {
             setError(null);
@@ -189,7 +203,7 @@ export default function InvoicesPage() {
         />
       )}
 
-      <div className="flex flex-wrap gap-2" aria-label="Filter invoices by status">
+      <div className="flex flex-wrap gap-2" aria-label={t("Filter invoices by status")}>
         {statusTabs.map((tab) => (
           <Button
             key={tab.value}
@@ -204,20 +218,20 @@ export default function InvoicesPage() {
               setStatusFilter(tab.value);
             }}
           >
-            {tab.label}
+            {t(tab.label)}
           </Button>
         ))}
       </div>
 
-      <Card title="Invoice review queue">
+      <Card title={t("Invoice review queue")}>
         {loading ? (
           <div className="py-12">
-            <LoadingSpinner label="Loading invoices..." />
+            <LoadingSpinner label={t("Loading invoices...")} />
           </div>
         ) : invoices.length === 0 ? (
           error ? null : (
             <p className="py-8 text-center text-sm text-gray-600">
-              No invoices found for this filter.
+              {t("No invoices found for this filter.")}
             </p>
           )
         ) : (
@@ -226,14 +240,14 @@ export default function InvoicesPage() {
               <table className="w-full min-w-[980px] text-left text-sm">
                 <thead className="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-500">
                   <tr>
-                    <th scope="col" className="px-3 py-3">Vendor name</th>
+                    <th scope="col" className="px-3 py-3">{t("Vendor name")}</th>
                     <th scope="col" className="px-3 py-3">GSTIN</th>
-                    <th scope="col" className="px-3 py-3">Invoice no.</th>
-                    <th scope="col" className="px-3 py-3">Date</th>
-                    <th scope="col" className="px-3 py-3 text-right">Total</th>
-                    <th scope="col" className="px-3 py-3">Status</th>
-                    <th scope="col" className="px-3 py-3 text-right">Open flags</th>
-                    <th scope="col" className="px-3 py-3 text-right">At risk</th>
+                    <th scope="col" className="px-3 py-3">{t("Invoice no.")}</th>
+                    <th scope="col" className="px-3 py-3">{t("Date")}</th>
+                    <th scope="col" className="px-3 py-3 text-right">{t("Total")}</th>
+                    <th scope="col" className="px-3 py-3">{t("Status")}</th>
+                    <th scope="col" className="px-3 py-3 text-right">{t("Open flags")}</th>
+                    <th scope="col" className="px-3 py-3 text-right">{t("At risk")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
@@ -252,20 +266,20 @@ export default function InvoicesPage() {
                         {invoice.invoice_date || "—"}
                       </td>
                       <td className="px-3 py-4 text-right tabular-nums text-gray-900">
-                        {formatRupees(invoice.total)}
+                        {formatRupees(invoice.total, locale)}
                       </td>
                       <td className="px-3 py-4">
                         <span
                           className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium capitalize ${statusClasses(invoice.status)}`}
                         >
-                          {statusLabel(invoice.status)}
+                          {t(statusLabel(invoice.status))}
                         </span>
                       </td>
                       <td className="px-3 py-4 text-right tabular-nums text-gray-700">
                         {invoice.open_flags_count}
                       </td>
                       <td className="px-3 py-4 text-right tabular-nums font-medium text-gray-900">
-                        {formatRupees(invoice.total_amount_at_risk)}
+                        {formatRupees(invoice.total_amount_at_risk, locale)}
                       </td>
                     </tr>
                   ))}
@@ -283,16 +297,16 @@ export default function InvoicesPage() {
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="truncate font-semibold text-gray-950">
-                          {invoice.vendor_name || "Vendor not detected"}
+                          {invoice.vendor_name || t("Vendor not detected")}
                         </p>
                         <p className="mt-1 text-sm text-gray-600">
-                          {invoice.invoice_no || "Invoice number not detected"}
+                          {invoice.invoice_no || t("Invoice number not detected")}
                         </p>
                       </div>
                       <span
                         className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium capitalize ${statusClasses(invoice.status)}`}
                       >
-                        {statusLabel(invoice.status)}
+                        {t(statusLabel(invoice.status))}
                       </span>
                     </div>
                     <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
@@ -303,27 +317,27 @@ export default function InvoicesPage() {
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-xs text-gray-500">Date</dt>
+                        <dt className="text-xs text-gray-500">{t("Date")}</dt>
                         <dd className="mt-1 text-gray-800">
                           {invoice.invoice_date || "—"}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-xs text-gray-500">Total</dt>
+                        <dt className="text-xs text-gray-500">{t("Total")}</dt>
                         <dd className="mt-1 font-medium text-gray-900">
-                          {formatRupees(invoice.total)}
+                          {formatRupees(invoice.total, locale)}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-xs text-gray-500">Open flags</dt>
+                        <dt className="text-xs text-gray-500">{t("Open flags")}</dt>
                         <dd className="mt-1 text-gray-800">
                           {invoice.open_flags_count}
                         </dd>
                       </div>
                       <div className="col-span-2">
-                        <dt className="text-xs text-gray-500">Amount at risk</dt>
+                        <dt className="text-xs text-gray-500">{t("Amount at risk")}</dt>
                         <dd className="mt-1 font-medium text-gray-900">
-                          {formatRupees(invoice.total_amount_at_risk)}
+                          {formatRupees(invoice.total_amount_at_risk, locale)}
                         </dd>
                       </div>
                     </dl>

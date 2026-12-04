@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session as DBSession
 
 from app.db import get_db
-from app.deps import current_user, require_role
+from app.deps import current_user, require_client_user, require_role
 from app.models import (
     AuditEvent,
     ComplianceFlag,
@@ -38,7 +38,7 @@ def _money(value: Decimal) -> str:
 @router.post("/filings/simulate")
 def simulate_filing(
     org_id: UUID,
-    user: User = Depends(current_user),
+    user: User = Depends(require_client_user),
     db: DBSession = Depends(get_db),
 ) -> dict[str, object]:
     require_role(org_id, WRITE_ROLES)(user=user, db=db)
@@ -175,7 +175,7 @@ def _demo_seed_response(
 @router.post("/demo/seed")
 def seed_demo_data(
     org_id: UUID,
-    user: User = Depends(current_user),
+    user: User = Depends(require_client_user),
     db: DBSession = Depends(get_db),
 ) -> dict[str, object]:
     require_role(org_id, WRITE_ROLES)(user=user, db=db)

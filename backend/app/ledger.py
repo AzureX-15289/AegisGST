@@ -11,7 +11,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session as DBSession
 
 from app.db import get_db
-from app.deps import current_user, require_role
+from app.deps import current_user, require_client_user, require_role
 from app.models import (
     AuditEvent,
     ComplianceFlag,
@@ -23,12 +23,26 @@ from app.models import (
 )
 from app.rules_engine import RULE_VERSION
 
-router = APIRouter(tags=["ledger", "reconciliation", "suppliers"])
+router = APIRouter(
+    tags=["ledger", "reconciliation", "suppliers"],
+    dependencies=[Depends(require_client_user)],
+)
 READ_ROLES = ["owner", "accountant", "reviewer"]
 WRITE_ROLES = ["owner", "accountant"]
 ZERO = Decimal("0.00")
 ONE_DOLLAR = Decimal("1.00")
 CENT = Decimal("0.01")
+
+
+def calculate_credit_readiness_score(
+    open_flags_count: int,
+    total_at_risk: Decimal,
+) -> int:
+    issue_penalty = min(60, max(0, open_flags_count) * 10)
+    exposure_bands = max(0, int(total_at_risk // Decimal("10000")))
+    exposure_penalty = min(40, exposure_bands * 4)
+    return max(0, 100 - issue_penalty - exposure_penalty)
+
 
 HEADER_ALIASES = {
     "gstin": ("gstin", "gstinofsupplier", "suppliergstin", "gstinofvendor"),
@@ -81,7 +95,6 @@ def _parse_csv_amount(value: str | None, row_number: int, field: str) -> Decimal
         )
     return amount
 
-
 def _read_gstr2b_csv(file: UploadFile) -> dict[tuple[str, str], Gstr2bEntry]:
     content = file.file.read()
     if not content:
@@ -111,16 +124,30 @@ def _read_gstr2b_csv(file: UploadFile) -> dict[tuple[str, str], Gstr2bEntry]:
             (header_lookup[alias] for alias in aliases if alias in header_lookup),
             None,
         )
-        if column is None:
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    "CSV requires GSTIN, invoice number, taxable value, "
-                    "and tax (or total) columns"
-                ),
-            )
-        columns[field] = column
+        if column is not None:
+            columns[field] = column
 
+    split_tax_cols = [
+        header_lookup[alias]
+        for alias in ("igst", "cgst", "sgst", "cess")
+        if alias in header_lookup
+    ]
+
+    if (
+        "gstin" not in columns
+        or "invoice_no" not in columns
+        or "taxable" not in columns
+        or ("tax" not in columns and not split_tax_cols)
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "CSV requires GSTIN, invoice number, taxable value, "
+                "and tax (or total / IGST+CGST+SGST) columns"
+            ),
+        )
+
+    doc_type_col = header_lookup.get("documenttype") or header_lookup.get("doctype")
     entries: dict[tuple[str, str], Gstr2bEntry] = {}
     try:
         for row_number, row in enumerate(reader, start=2):
@@ -131,13 +158,31 @@ def _read_gstr2b_csv(file: UploadFile) -> dict[tuple[str, str], Gstr2bEntry]:
                 continue
             gstin = (row.get(columns["gstin"]) or "").strip().upper()
             invoice_no = (row.get(columns["invoice_no"]) or "").strip()
+            doc_type = (row.get(doc_type_col) or "").strip().upper() if doc_type_col else ""
+
+            if not gstin and doc_type == "BOE":
+                continue
             if not gstin or not invoice_no:
                 raise HTTPException(
                     status_code=400,
                     detail=f"CSV row {row_number} requires GSTIN and invoice number",
                 )
+
             taxable = _parse_csv_amount(row.get(columns["taxable"]), row_number, "taxable")
-            tax = _parse_csv_amount(row.get(columns["tax"]), row_number, "tax")
+            if "tax" in columns:
+                raw_tax = _parse_csv_amount(row.get(columns["tax"]), row_number, "tax")
+                tax = (
+                    (raw_tax - taxable)
+                    if _normalized_header(columns["tax"]) == "total"
+                    else raw_tax
+                )
+            else:
+                tax = Decimal("0.00")
+                for col in split_tax_cols:
+                    val = (row.get(col) or "").strip()
+                    if val:
+                        tax += _parse_csv_amount(val, row_number, col)
+
             key = _normalized_invoice_key(gstin, invoice_no)
             if key in entries:
                 raise HTTPException(
@@ -310,6 +355,9 @@ def get_leak_ledger(
     return {
         "total_at_risk": _money(total_at_risk),
         "active_issues_count": len(rows),
+        "credit_readiness_score": calculate_credit_readiness_score(
+            len(rows), total_at_risk
+        ),
         "items": items,
     }
 

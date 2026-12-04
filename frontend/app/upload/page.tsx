@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/Input";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { ApiError, api } from "@/lib/apiClient";
 import { useAuth } from "@/lib/authContext";
+import { useT } from "@/lib/i18n";
 import { fieldsNeedingReview } from "@/types/contracts";
 import type {
   ExtractionConfidence,
@@ -35,16 +36,71 @@ const invoiceFields: Array<{
   { key: "total", label: "Total", isAmount: true },
 ];
 
-function displayField(value: string | null, isAmount: boolean) {
+const LOCALE_TAGS = {
+  en: "en-IN",
+  hi: "hi-IN",
+  kn: "kn-IN",
+  ta: "ta-IN",
+  mr: "mr-IN",
+  te: "te-IN",
+} as const;
+
+function displayField(
+  value: string | null,
+  isAmount: boolean,
+  locale: keyof typeof LOCALE_TAGS,
+) {
   if (value === null || value === "") return "Not detected";
   if (!isAmount) return value;
   const amount = Number.parseFloat(value);
   return Number.isFinite(amount)
-    ? new Intl.NumberFormat("en-IN", {
+    ? new Intl.NumberFormat(LOCALE_TAGS[locale], {
         style: "currency",
         currency: "INR",
       }).format(amount)
     : value;
+}
+
+export async function compressImageFile(file: File): Promise<File> {
+  const imageUrl = URL.createObjectURL(file);
+  const image = new window.Image();
+  image.decoding = "async";
+  image.src = imageUrl;
+  try {
+    await image.decode();
+  } catch {
+    throw new Error("Could not decode this image. Choose a valid JPEG or PNG.");
+  } finally {
+    URL.revokeObjectURL(imageUrl);
+  }
+
+  const scale = Math.min(1, 1280 / image.naturalWidth);
+  const width = Math.max(1, Math.round(image.naturalWidth * scale));
+  const height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d", { alpha: false });
+  if (!context) {
+    throw new Error("Image compression is unavailable in this browser.");
+  }
+  context.drawImage(image, 0, 0, width, height);
+
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (compressed) => {
+        if (compressed) resolve(compressed);
+        else reject(new Error("Could not compress this image. Please try again."));
+      },
+      "image/jpeg",
+      0.82,
+    );
+  });
+  const filename = file.name.replace(/\.[^.]+$/, "") || "invoice";
+  return new File([blob], `${filename}.jpg`, {
+    type: "image/jpeg",
+    lastModified: file.lastModified,
+  });
 }
 
 export default function UploadPage() {
@@ -53,11 +109,13 @@ export default function UploadPage() {
     user,
     memberships,
     currentOrg,
+    locale,
     loading: authLoading,
     slowWakeup,
     refresh,
     setCurrentOrg,
   } = useAuth();
+  const t = useT();
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [result, setResult] = useState<ImageAnalysisResponse | null>(null);
@@ -96,11 +154,11 @@ export default function UploadPage() {
 
     if (!selected) return;
     if (!["image/jpeg", "image/png"].includes(selected.type)) {
-      setError("Choose a JPEG or PNG image.");
+      setError(t("Choose a JPEG or PNG image."));
       return;
     }
     if (selected.size > MAX_FILE_SIZE) {
-      setError("The image must be 10 MB or smaller.");
+      setError(t("The image must be 10 MB or smaller."));
       return;
     }
 
@@ -117,7 +175,8 @@ export default function UploadPage() {
     setError(null);
     setUploading(true);
     try {
-      const analysis = await api.vision.analyzeImage(orgId, uploadFile);
+      const compressedFile = await compressImageFile(uploadFile);
+      const analysis = await api.vision.analyzeImage(orgId, compressedFile);
       setResult(analysis);
       setRetryable(false);
     } catch (requestError) {
@@ -131,10 +190,10 @@ export default function UploadPage() {
       );
       setError(
         requestError instanceof ApiError && requestError.status === 502
-          ? "Could not read this bill. Try another image or retry."
+          ? t("Could not read this bill. Try another image or retry.")
           : requestError instanceof Error
-            ? requestError.message
-            : "Unable to extract invoice details. Please try again.",
+            ? t(requestError.message)
+            : t("Unable to extract invoice details. Please try again."),
       );
     } finally {
       setUploading(false);
@@ -159,8 +218,8 @@ export default function UploadPage() {
         <LoadingSpinner
           label={
             slowWakeup
-              ? "Waking up compliance server (first load takes ~15s)..."
-              : "Checking your session..."
+              ? t("Waking up compliance server (first load takes ~15s)...")
+              : t("Checking your session...")
           }
         />
       </main>
@@ -169,14 +228,14 @@ export default function UploadPage() {
   if (!user) {
     return (
       <main className="flex min-h-[50vh] items-center justify-center p-8">
-        <LoadingSpinner label="Redirecting to login..." />
+        <LoadingSpinner label={t("Redirecting to login...")} />
       </main>
     );
   }
   if (!currentOrg) {
     return (
       <main className="flex min-h-[50vh] items-center justify-center p-8">
-        <LoadingSpinner label="Redirecting to your dashboard..." />
+        <LoadingSpinner label={t("Redirecting to your dashboard...")} />
       </main>
     );
   }
@@ -189,21 +248,21 @@ export default function UploadPage() {
     <main className="mx-auto w-full max-w-6xl space-y-6 p-6 py-10 md:p-8">
       <header>
         <Link href="/dashboard" className="text-sm font-medium text-blue-700 underline">
-          Back to dashboard
+          {t("Back to dashboard")}
         </Link>
-        <h1 className="mt-3 text-2xl font-bold text-gray-950">Upload a bill</h1>
+        <h1 className="mt-3 text-2xl font-bold text-gray-950">{t("Upload a bill")}</h1>
         <p className="mt-1 text-sm text-gray-600">
           {currentOrg
-            ? `Uploading for ${currentOrg.org_name}.`
-            : "No organization is available for this account."}
+            ? t("Uploading for {org}.", { org: currentOrg.org_name })
+            : t("No organization is available for this account.")}
         </p>
       </header>
 
       {memberships.length > 1 && currentOrg && (
         <label className="flex flex-wrap items-center gap-3 text-sm font-medium text-gray-800">
-          Organization
+          {t("Organization")}
           <select
-            aria-label="Current organization"
+            aria-label={t("Current organization")}
             value={currentOrg.org_id}
             disabled={uploading}
             onChange={(event) => {
@@ -223,7 +282,7 @@ export default function UploadPage() {
 
       {error && (
         <ErrorBanner
-          message={error}
+          message={t(error)}
           onDismiss={() => setError(null)}
           onRetry={
             retryable && file && currentOrg
@@ -234,36 +293,36 @@ export default function UploadPage() {
       )}
 
       {!currentOrg ? (
-        <Card title="Organization required">
+        <Card title={t("Organization required")}>
           <p className="text-sm text-gray-600">
-            Join or create an organization before uploading invoices.
+            {t("Join or create an organization before uploading invoices.")}
           </p>
         </Card>
       ) : !canUpload ? (
-        <Card title="Upload permission required">
+        <Card title={t("Upload permission required")}>
           <p className="text-sm text-gray-600">
-            Only organization owners and accountants can upload invoices.
+            {t("Only organization owners and accountants can upload invoices.")}
           </p>
         </Card>
       ) : (
         <>
           {!result && (
-            <Card title="Select an invoice image">
+            <Card title={t("Select an invoice image")}>
               <div className="space-y-4">
                 <Input
-                  label="Invoice image"
+                  label={t("Invoice image")}
                   type="file"
                   accept="image/*"
                   required
                   disabled={uploading}
                   onChange={chooseFile}
-                  hint="JPEG or PNG, up to 10 MB."
+                  hint={t("JPEG or PNG, up to 10 MB.")}
                 />
                 {previewUrl && (
                   <div className="relative h-72 w-full overflow-hidden rounded-lg bg-gray-50">
                     <Image
                       src={previewUrl}
-                      alt="Selected invoice preview"
+                      alt={t("Selected invoice preview")}
                       fill
                       unoptimized
                       className="object-contain"
@@ -277,7 +336,7 @@ export default function UploadPage() {
                   disabled={!file}
                   onClick={() => void handleUpload()}
                 >
-                  Extract invoice details
+                  {uploading ? t("Preparing image and extracting...") : t("Extract invoice details")}
                 </Button>
               </div>
             </Card>
@@ -285,12 +344,14 @@ export default function UploadPage() {
 
           {result && (
             <Card
-              title="Extraction review"
-              subtitle={`Invoice status: ${result.status.replaceAll("_", " ")}`}
+              title={t("Extraction review")}
+              subtitle={t("Invoice status: {status}", {
+                status: t(result.status.replaceAll("_", " ")),
+              })}
             >
               {result.duplicate && (
                 <p className="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-                  This bill has already been uploaded for this org.
+                  {t("This bill has already been uploaded for this org.")}
                 </p>
               )}
               <div className="grid gap-6 lg:grid-cols-2">
@@ -298,7 +359,7 @@ export default function UploadPage() {
                   <div className="relative min-h-72 overflow-hidden rounded-lg bg-gray-50">
                     <Image
                       src={previewUrl}
-                      alt="Uploaded invoice"
+                      alt={t("Uploaded invoice")}
                       fill
                       unoptimized
                       className="object-contain"
@@ -323,16 +384,18 @@ export default function UploadPage() {
                           {label}
                         </dt>
                         <dd className="mt-1 break-words text-sm font-medium text-gray-900">
-                          {displayField(result.extracted[key], isAmount)}
+                          {t(displayField(result.extracted[key], isAmount, locale))}
                         </dd>
                         <dd className="mt-1 text-xs text-gray-500">
                           {needsReview
                             ? (
                                 <span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-900">
-                                  Needs review
+                                  {t("Needs review")}
                                 </span>
                               )
-                            : `${Math.round(confidence * 100)}% confidence`}
+                            : t("{percent}% confidence", {
+                                percent: Math.round(confidence * 100),
+                              })}
                         </dd>
                       </div>
                     );
@@ -344,10 +407,10 @@ export default function UploadPage() {
                   href="/dashboard"
                   className="inline-flex items-center rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
                 >
-                  Back to dashboard
+                  {t("Back to dashboard")}
                 </Link>
                 <Button type="button" variant="secondary" onClick={resetUpload}>
-                  Upload another
+                  {t("Upload another")}
                 </Button>
               </div>
             </Card>

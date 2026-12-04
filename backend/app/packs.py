@@ -11,7 +11,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session as DBSession
 
 from app.db import get_db
-from app.deps import current_user, require_role
+from app.deps import current_user, require_client_user, require_role
 from app.models import (
     AuditEvent,
     AuditPack,
@@ -24,7 +24,10 @@ from app.models import (
     User,
 )
 
-router = APIRouter(tags=["audit-packs", "accountant"])
+router = APIRouter(
+    tags=["audit-packs", "accountant"],
+    dependencies=[Depends(require_client_user)],
+)
 READ_ROLES = ["owner", "accountant", "reviewer"]
 ZERO = Decimal("0.00")
 CENT = Decimal("0.01")

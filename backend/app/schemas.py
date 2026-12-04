@@ -1,5 +1,5 @@
 from decimal import Decimal, InvalidOperation
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import (
     BaseModel,
@@ -8,6 +8,7 @@ from pydantic import (
     StrictStr,
     StringConstraints,
     field_validator,
+    model_validator,
 )
 
 from app.validation import is_valid_gstin
@@ -16,20 +17,49 @@ from app.validation import is_valid_gstin
 class SignupRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=1024)
+    account_type: Literal["client", "ca"] = "client"
     org_name: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)
-    ]
+    ] | None = None
+
+    @model_validator(mode="after")
+    def require_client_organization(self):
+        if self.account_type == "client" and not self.org_name:
+            raise ValueError("Business name is required for client accounts.")
+        return self
 
 
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(max_length=1024)
+    expected_account_type: Literal["client", "ca"] | None = None
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(max_length=1024)
+    new_password: str = Field(min_length=8, max_length=1024)
+
+
+class ProfileUpdateRequest(BaseModel):
+    locale: Literal["en", "hi", "kn", "ta", "mr", "te"]
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    email: EmailStr
+    reset_code: str = Field(pattern=r"^\d{6}$")
+    new_password: str = Field(min_length=8, max_length=1024)
 
 
 class UserOut(BaseModel):
     id: str
     email: str
     locale: str
+    account_type: Literal["client", "ca"]
+    ca_code: str | None
 
 
 class MembershipOut(BaseModel):

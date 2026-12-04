@@ -1,7 +1,9 @@
 import hashlib
 import json
+import logging
 import os
 import re
+import threading
 import time
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
@@ -13,9 +15,17 @@ load_dotenv()
 
 from sqlalchemy.orm import Session as DBSession
 
-_client: Any | None = None
+_clients: dict[str, tuple[Any, Any]] = {}
+_clients_lock = threading.Lock()
+_key_rotation_lock = threading.Lock()
+_key_rotation_index = 0
+logger = logging.getLogger(__name__)
 
-MODELS = ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-3.6-flash"]
+MODELS = ("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite")
+GEMINI_TOTAL_TIMEOUT_SECONDS = 55.0
+GEMINI_REQUEST_TIMEOUT_MS = 25_000
+GEMINI_RETRY_BACKOFF_SECONDS = 0.5
+GEMINI_TIMEOUT_RESERVE_SECONDS = 1.0
 NOTICE_TYPES = {"ASMT-10", "DRC-01", "GSTR-3A", "OTHER"}
 NOTICE_LOCALES = {
     "en": "English",
@@ -36,6 +46,7 @@ GST_GLOSSARY = {
 }
 
 PROMPT_VERSION = "v1"
+NOTICE_PROMPT_VERSION = "notice-v1"
 
 CACHE_TTL_DAYS = int(os.getenv("EXTRACTION_CACHE_TTL_DAYS", "60"))
 if CACHE_TTL_DAYS < 1:
@@ -153,70 +164,173 @@ class ExtractionError(RuntimeError):
     """Raised when the model cannot return a usable invoice extraction."""
 
 
+def _redact_api_keys(message: str, api_keys: list[str]) -> str:
+    for api_key in api_keys:
+        message = message.replace(api_key, "[REDACTED]")
+    return message
+
+
+def _upstream_error_details(error: Exception, api_keys: list[str]) -> str:
+    status = next(
+        (
+            str(value)
+            for attribute in ("status_code", "code", "status")
+            if (value := getattr(error, attribute, None)) is not None
+        ),
+        "unknown",
+    )
+    message = str(error).strip() or repr(error)
+    return (
+        f"exception={type(error).__name__} status={status} "
+        f"error={_redact_api_keys(message, api_keys)}"
+    )
+
+
 def _call_gemini(
     image_bytes: bytes,
     mime_type: str,
-    client: Any,
-    sdk_types: Any,
     prompt: str = PROMPT,
 ) -> tuple[str, str]:
-    """Single attempt per model (3 models = 3 attempts max)."""
+    """Try configured keys in rotation, then cascade from Flash to Flash Lite."""
     last_err: Exception | None = None
-    overall_start = time.time()
-
-    for model in MODELS:
-        started = time.time()
-        try:
-            response = client.models.generate_content(
-                model=model,
-                contents=[
-                    sdk_types.Part.from_bytes(
-                        data=image_bytes,
-                        mime_type=mime_type,
-                    ),
-                    prompt,
-                ],
-            )
-            elapsed = time.time() - started
-            print(
-                f"[gemini] SUCCESS model={model} "
-                f"took={elapsed:.1f}s total={time.time() - overall_start:.1f}s",
-                flush=True,
-            )
-            return response.text or "{}", model
-        except Exception as e:
-            elapsed = time.time() - started
-            err = str(e)
-            last_err = e
-            print(
-                f"[gemini] FAIL model={model} "
-                f"took={elapsed:.1f}s err={err[:120]}",
-                flush=True,
-            )
-            # move to next model — no retry within a model
-            continue
-
-    raise last_err if last_err else RuntimeError("all models failed")
-
-
-def _get_gemini_client() -> tuple[Any, Any]:
-    global _client
-    api_key = os.getenv("GEMINI_API_KEY", "")
-    if not api_key:
+    last_failure = ""
+    overall_start = time.monotonic()
+    deadline = overall_start + GEMINI_TOTAL_TIMEOUT_SECONDS
+    global _key_rotation_index
+    api_keys = [
+        key.strip()
+        for key in os.getenv("GEMINI_API_KEY", "").split(",")
+        if key.strip()
+    ]
+    if not api_keys:
         raise RuntimeError("GEMINI_API_KEY is not set")
 
-    from google import genai
-    from google.genai import types
+    with _key_rotation_lock:
+        start_index = _key_rotation_index % len(api_keys)
+        _key_rotation_index += 1
+    api_keys = api_keys[start_index:] + api_keys[:start_index]
 
-    if _client is None:
-        _client = genai.Client(
+    stop_retries = False
+    for model_index, model in enumerate(MODELS):
+        for key_index, api_key in enumerate(api_keys):
+            remaining = deadline - time.monotonic()
+            if remaining <= GEMINI_TIMEOUT_RESERVE_SECONDS:
+                stop_retries = True
+                break
+
+            started = time.monotonic()
+            try:
+                client, sdk_types = _get_gemini_client(api_key)
+                remaining = deadline - time.monotonic()
+                timeout_ms = min(
+                    GEMINI_REQUEST_TIMEOUT_MS,
+                    int(
+                        max(
+                            0,
+                            remaining - GEMINI_TIMEOUT_RESERVE_SECONDS,
+                        )
+                        * 1000
+                    ),
+                )
+                if timeout_ms <= 10_000:
+                    stop_retries = True
+                    break
+
+                response = client.models.generate_content(
+                    model=model,
+                    contents=[
+                        sdk_types.Part.from_bytes(
+                            data=image_bytes,
+                            mime_type=mime_type,
+                        ),
+                        prompt,
+                    ],
+                    config=sdk_types.GenerateContentConfig(
+                        http_options=sdk_types.HttpOptions(timeout=timeout_ms)
+                    ),
+                )
+                elapsed = time.monotonic() - started
+                logger.info(
+                    "Gemini request succeeded model=%s took=%.1fs total=%.1fs",
+                    model,
+                    elapsed,
+                    time.monotonic() - overall_start,
+                )
+                return response.text or "{}", model
+            except Exception as exc:
+                elapsed = time.monotonic() - started
+                last_err = exc
+                last_failure = (
+                    f"model={model} key_slot={key_index + 1}/{len(api_keys)} "
+                    f"{_upstream_error_details(exc, api_keys)}"
+                )
+                logger.warning(
+                    "Gemini request failed took=%.1fs %s",
+                    elapsed,
+                    last_failure,
+                )
+                if not _is_rate_limit_error(exc):
+                    break
+                has_more_attempts = (
+                    key_index < len(api_keys) - 1
+                    or model_index < len(MODELS) - 1
+                )
+                remaining = deadline - time.monotonic()
+                if has_more_attempts and remaining > (
+                    GEMINI_RETRY_BACKOFF_SECONDS
+                    + GEMINI_TIMEOUT_RESERVE_SECONDS
+                ):
+                    time.sleep(GEMINI_RETRY_BACKOFF_SECONDS)
+                elif has_more_attempts:
+                    stop_retries = True
+                    break
+        if stop_retries:
+            break
+
+    if last_err is not None:
+        raise RuntimeError(
+            f"Gemini request failed within the {GEMINI_TOTAL_TIMEOUT_SECONDS:.0f}-second "
+            f"retry budget; {last_failure}"
+        ) from last_err
+    raise TimeoutError(
+        f"Gemini retry budget of {GEMINI_TOTAL_TIMEOUT_SECONDS:.0f} seconds expired "
+        "before an upstream response."
+    )
+
+
+def _is_rate_limit_error(error: Exception) -> bool:
+    for attribute in ("status_code", "code", "status"):
+        status = getattr(error, attribute, None)
+        if str(status).strip() in {"429", "503"}:
+            return True
+
+    message = str(error).upper()
+    return (
+        re.search(r"\b(?:429|503)\b", message) is not None
+        or "RESOURCE_EXHAUSTED" in message
+        or "SERVICE_UNAVAILABLE" in message
+        or "UNAVAILABLE" in message
+    )
+
+
+def _get_gemini_client(api_key: str) -> tuple[Any, Any]:
+    with _clients_lock:
+        cached = _clients.get(api_key)
+        if cached is not None:
+            return cached
+
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(
             api_key=api_key,
             http_options=types.HttpOptions(
                 api_version="v1beta",
-                timeout=90_000,
+                timeout=GEMINI_REQUEST_TIMEOUT_MS,
             ),
         )
-    return _client, types
+        _clients[api_key] = (client, types)
+        return client, types
 
 
 def _parse(raw: str) -> dict[str, Any]:
@@ -328,8 +442,15 @@ def extract_notice(
     document_bytes: bytes,
     mime_type: str,
     locale: str,
+    db: DBSession,
+    *,
+    cache_key_bytes: bytes | None = None,
 ) -> dict[str, Any]:
     locale_code = locale.casefold().split("-", maxsplit=1)[0]
+    cached = get_cached_notice(cache_key_bytes or document_bytes, locale_code, db)
+    if cached is not None:
+        return cached
+
     language = NOTICE_LOCALES.get(locale_code, "English")
     glossary = "\n".join(f"- {term}: {meaning}" for term, meaning in GST_GLOSSARY.items())
     prompt = (
@@ -337,17 +458,78 @@ def extract_notice(
         f"(locale {locale_code}).\nGST glossary:\n{glossary}"
     )
     try:
-        client, sdk_types = _get_gemini_client()
-        raw, _ = _call_gemini(
+        raw, model = _call_gemini(
             document_bytes,
             mime_type,
-            client,
-            sdk_types,
             prompt,
         )
-        return _parse_notice(raw)
+        result = _parse_notice(raw)
     except Exception as exc:
         raise ExtractionError(str(exc)) from exc
+
+    from app.models import ExtractionCache
+
+    now = datetime.utcnow()
+    sha = _sha256(cache_key_bytes or document_bytes)
+    prompt_version = _notice_cache_version(locale_code)
+    cached_row = (
+        db.query(ExtractionCache)
+        .filter_by(sha256=sha, prompt_version=prompt_version)
+        .first()
+    )
+    expires_at = now + timedelta(days=CACHE_TTL_DAYS)
+    if cached_row:
+        cached_row.result_json = raw
+        cached_row.model_used = model
+        cached_row.created_at = now
+        cached_row.expires_at = expires_at
+    else:
+        db.add(
+            ExtractionCache(
+                sha256=sha,
+                prompt_version=prompt_version,
+                result_json=raw,
+                model_used=model,
+                created_at=now,
+                expires_at=expires_at,
+            )
+        )
+    db.flush()
+    return result
+
+
+def _notice_cache_version(locale: str) -> str:
+    locale_code = locale.casefold().split("-", maxsplit=1)[0]
+    return f"{NOTICE_PROMPT_VERSION}-{locale_code}"
+
+
+def get_cached_notice(
+    document_bytes: bytes,
+    locale: str,
+    db: DBSession,
+) -> dict[str, Any] | None:
+    from app.models import ExtractionCache
+
+    cache_row = (
+        db.query(ExtractionCache)
+        .filter_by(
+            sha256=_sha256(document_bytes),
+            prompt_version=_notice_cache_version(locale),
+        )
+        .first()
+    )
+    if cache_row is None:
+        return None
+    if cache_row.expires_at <= datetime.utcnow():
+        db.delete(cache_row)
+        db.flush()
+        return None
+    try:
+        return _parse_notice(cache_row.result_json)
+    except (TypeError, ValueError):
+        db.delete(cache_row)
+        db.flush()
+        return None
 
 
 def extract_invoice(
@@ -378,13 +560,7 @@ def extract_invoice(
             db.flush()
 
     try:
-        client, sdk_types = _get_gemini_client()
-        raw, model = _call_gemini(
-            image_bytes,
-            mime_type,
-            client,
-            sdk_types,
-        )
+        raw, model = _call_gemini(image_bytes, mime_type)
     except Exception as exc:
         raise ExtractionError(str(exc)) from exc
 

@@ -1,4 +1,5 @@
 import { Button } from "./Button";
+import { useT } from "@/lib/i18n";
 
 interface ErrorBannerProps {
   message: string;
@@ -11,16 +12,17 @@ export function ErrorBanner({
   onDismiss,
   onRetry,
 }: ErrorBannerProps) {
+  const t = useT();
   return (
     <div
-      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-200"
       role="alert"
     >
-      <p className="min-w-0 flex-1">{message}</p>
+      <p className="min-w-0 flex-1">{t(message)}</p>
       <div className="flex items-center gap-2">
         {onRetry && (
           <Button type="button" size="sm" variant="secondary" onClick={onRetry}>
-            Try again
+            {t("Try again")}
           </Button>
         )}
         {onDismiss && (
@@ -29,9 +31,9 @@ export function ErrorBanner({
             size="sm"
             variant="ghost"
             onClick={onDismiss}
-            aria-label="Dismiss error"
+            aria-label={t("Dismiss error")}
           >
-            Dismiss
+            {t("Dismiss")}
           </Button>
         )}
       </div>

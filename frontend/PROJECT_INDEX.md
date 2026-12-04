@@ -11,26 +11,31 @@ Single source of truth for what exists, what is missing, and the exact order to 
 |---|---|---|
 | `backend/app/__init__.py` | Loads `.env` on package import. | complete |
 | `backend/app/db.py` | `engine`, `SessionLocal`, `Base`, `get_db()`. | complete |
-| `backend/app/models.py` | Auth, organization, document, invoice, notice, audit-pack, supplier, trust, rule, flag, and audit models. | complete |
-| `backend/app/schemas.py` | Pydantic schemas. | complete |
+| `backend/app/models.py` | Auth, CA invites, reset tokens, organizations, invoices, notices, supplier disputes, and audit models. | complete; CA Firewall |
+| `backend/app/schemas.py` | Pydantic auth, profile, reset, invoice, notice, and dispute schemas. | complete; CA Firewall |
 | `backend/app/validation.py` | Shared GSTIN format and checksum validation. | complete |
 | `backend/app/security.py` | Argon2id hashing, session tokens. | complete |
-| `backend/app/deps.py` | `current_user`, `require_role`. | complete |
-| `backend/app/auth.py` | `/auth/*` endpoints, cookie handling. | complete |
+| `backend/app/deps.py` | `current_user`, `require_role`, client/CA account guards. | complete; CA Firewall |
+| `backend/app/auth.py` | Cookie auth, client/CA signup/login, profile, password change/reset, invite auto-linking, and per-IP/email login throttling. | complete; CA Firewall + Rate Shield |
 | `backend/app/documents.py` | `POST /documents/upload` with dedup; Pillow loads only for image processing. | complete |
 | `backend/app/rules_engine.py` | Versioned GST/E-way/reconciliation rules and invoice evaluation. | complete |
 | `backend/app/invoices.py` | Membership-guarded invoice list, detail, and confirmation APIs. | complete |
 | `backend/app/ledger.py` | Leak Ledger, GSTR-2B reconciliation, and supplier trust APIs. | complete |
-| `backend/app/gemini.py` | Lazy-loaded invoice and notice extraction client with fallback models and TTL cache. | complete |
-| `backend/app/notices.py` | Membership-guarded notice triage, listing, approval, and audit events. | complete; Backend Layer 4 |
+| `backend/app/gemini.py` | Lazy-loaded extraction with multi-key rotation, Flash-to-Flash-Lite failover, 12-second calls, a 0.5-second retry backoff, and a 20-second total budget. | complete; Rate Shield |
+| `backend/app/notices.py` | Membership-guarded notice triage, locale-scoped SHA-256 extraction cache, listing, approval, and audit events. | complete; Backend Layer 4 + Rate Shield |
 | `backend/app/packs.py` | Audit-pack PDF generation and accountant organization overview. | complete; Backend Layer 4 |
 | `backend/app/phase5.py` | Simulated GST filing, organization audit history, and idempotent demo data seeding. | complete; Phase 5 |
-| `backend/app/main.py` | FastAPI app, CORS/origin checks, startup rule seeding, and route mounting. | local Layers 3–5 changes; redeploy required |
+| `backend/app/ca.py` | CA assignments, invite redemption, sanitized client triage, and CA audit-pack delivery. | complete; CA Firewall |
+| `backend/app/supplier_disputes.py` | Audited, human-reviewed supplier dispute drafts; normalizes supported phone formats to E.164. | complete; CA Firewall |
+| `backend/app/main.py` | FastAPI app, idempotent account migrations, CORS/origin checks, startup rule seeding, and route mounting. | local Layers 3–5 + CA Firewall; redeploy required |
 | `backend/api/index.py` | Vercel entry point. | complete |
 | `backend/vercel.json` | Function config, `maxDuration: 300`. | complete |
 | `backend/requirements.txt` | Python deps, including pure-Python `fpdf2` PDF generation. | complete |
-| `backend/tests/test_notices_packs.py` | Notice, audit-pack PDF, and accountant overview API tests. | complete |
+| `backend/tests/test_gemini.py` | Extraction parsing, key/model failover, and notice-cache tests. | complete; Rate Shield |
+| `backend/tests/test_notices_packs.py` | Notice/cache, audit-pack PDF, and accountant overview API tests. | complete |
 | `backend/tests/test_phase5.py` | Filing simulation, audit-event access, and demo-seed API tests. | complete; Phase 5 |
+| `backend/tests/test_auth_flows.py` | CA signup/invite linking, profile/password, one-time reset, and email-scoped login-limit tests. | complete; CA Firewall + Rate Shield |
+| `backend/tests/test_ca_firewall.py` | CA data sanitization, access firewall, pack, dispute, and score tests. | complete; CA Firewall |
 | `backend/.env.example` | Template. | complete |
 | `backend/.env` | Local env (gitignored). | complete locally |
 | `docker-compose.yml` | Postgres service. | complete |
@@ -50,7 +55,7 @@ and recent audit history; it persists an `AuditPack` and `pack.generated` event.
 The authenticated accountant overview returns active member organizations
 ranked by deterministic Decimal exposure.
 
-Verification: all 33 backend tests pass, including focused notice, PDF,
+Verification: all 47 backend tests pass, including focused notice, PDF,
 accountant-overview, simulated-filing, audit-event, and demo-seed API tests. The
 lightweight API import smoke test also passes. Live deployment is still pending.
 
@@ -63,30 +68,41 @@ lightweight API import smoke test also passes. Live deployment is still pending.
 | `frontend/package.json` | Next.js 16, TypeScript, Tailwind. | complete |
 | `frontend/next.config.ts` | `cacheComponents: false`, `partialPrefetching: false`. | complete |
 | `frontend/.env.local` | `NEXT_PUBLIC_API_URL=http://localhost:8000`. | complete locally |
-| `frontend/app/layout.tsx` | Root layout renders page children inside `AuthProvider`. | complete |
-| `frontend/app/globals.css` | Tailwind entry with fixed light background and foreground. | complete |
-| `frontend/components/ui/Button.tsx` | Button with variants + loading state. | complete |
-| `frontend/components/ui/Input.tsx` | Labeled input with error/hint. | complete |
-| `frontend/components/ui/Card.tsx` | Card container with title/subtitle/actions. | complete |
-| `frontend/components/ui/Modal.tsx` | Accessible modal. | complete |
-| `frontend/components/ui/LoadingSpinner.tsx` | Spinner with optional label. | complete |
-| `frontend/components/ui/ErrorBanner.tsx` | Dismissible error banner. | complete |
+| `frontend/app/layout.tsx` | Root layout renders children inside ThemeProvider, AuthProvider, and AppShell. | complete; Fintech UI |
+| `frontend/app/globals.css` | Class-based light/dark tokens, ambient background, scrollbar, and compatibility color mapping. | complete; Fintech UI |
+| `frontend/components/ui/Button.tsx` | Tactile indigo/secondary/danger buttons with stable inline loading spinner. | complete; Fintech UI |
+| `frontend/components/ui/Input.tsx` | Labeled accessible input with validation, hints, and password visibility toggle. | complete; Fintech UI |
+| `frontend/components/ui/Card.tsx` | Elevated card with optional icon, divider, title/subtitle/actions. | complete; Fintech UI |
+| `frontend/components/ui/Modal.tsx` | Accessible light/dark modal. | complete; Fintech UI |
+| `frontend/components/ui/LoadingSpinner.tsx` | Pulse-ring spinner with optional localized label. | complete; Fintech UI + i18n |
+| `frontend/components/ui/ErrorBanner.tsx` | Dismissible light/dark error banner with localized actions. | complete; Fintech UI + i18n |
 | `frontend/components/ui/Textarea.tsx` | Labeled, accessible multiline text input for editable notice replies. | complete |
-| `frontend/components/AppNavbar.tsx` | Shared navigation, six-language switch, and localized GST glossary. | complete |
-| `frontend/lib/authContext.tsx` | Auth state, cookie-session actions, and delayed cold-start wakeup indicator. | complete |
-| `frontend/lib/i18n.ts` | Locale dictionaries and localized GST glossary for en/hi/kn/ta/mr/te. | complete |
+| `frontend/components/ui/AnimatedNumber.tsx` | RequestAnimationFrame count-up for exposure and credit-readiness figures. | complete; motion |
+| `frontend/components/AppShell.tsx` | Responsive client/CA navigation, mobile dock, six-locale selector, glossary, theme toggle, and account links. | complete; Fintech UI + i18n |
+| `frontend/components/AppNavbar.tsx` | Retained legacy navbar; root layout now mounts `AppShell`. | superseded |
+| `frontend/lib/authContext.tsx` | Cookie auth, synchronized locale persistence/provider, delayed cold-start notice, and client/CA route firewall. | complete; CA Firewall + i18n |
+| `frontend/lib/themeContext.tsx` | System-aware, persistent class-based theme provider and toggle. | complete; Fintech UI |
+| `frontend/lib/i18n.tsx` | English/Hindi UI phrase dictionaries, including supplier-phone guidance, regional English fallback, and localized GST glossary for en/hi/kn/ta/mr/te. | complete; full-app i18n |
 | `frontend/lib/formatters.ts` | Locale-aware INR/date display helpers; money strings stay strings until formatting. | complete |
-| `frontend/lib/apiClient.ts` | Cookie-authenticated typed client with bounded timeouts and Phase 5 endpoints. | complete |
-| `frontend/app/page.tsx` | Auth-aware landing page with cold-start session messaging. | complete |
-| `frontend/app/login/page.tsx` | Login form with field validation and cold-start session messaging. | complete |
-| `frontend/app/signup/page.tsx` | Signup form with field validation and cold-start session messaging. | complete |
-| `frontend/app/dashboard/page.tsx` | Protected live Leak Ledger with MSME demo seeding and cold-start messaging. | complete; Frontend Layers 3 and 5 |
-| `frontend/app/upload/page.tsx` | Protected invoice upload with cold-start session messaging. | implemented; live Gemini gate pending |
-| `frontend/app/invoices/page.tsx` | Protected invoice list with risk summaries and cold-start session messaging. | complete; Frontend Layer 2 |
-| `frontend/app/invoices/[id]/page.tsx` | Protected rule review with validation and cold-start session messaging. | complete; Frontend Layer 2 |
-| `frontend/app/notices/page.tsx` | Prioritized notice queue with upload, editable replies, and approval. | complete; Frontend Layer 4 |
-| `frontend/app/pack/page.tsx` | Exposure and PDF pack, simulated filing receipt, and append-only audit trail. | complete; Frontend Layers 4 and 5 |
-| `frontend/app/accountant/page.tsx` | Multi-client CA triage queue with organization switching. | complete; Frontend Layer 4 |
+| `frontend/lib/apiClient.ts` | Cookie-authenticated typed client with 25-second standard and 90-second multipart timeouts, CA, reset, and dispute endpoints. | complete; CA Firewall |
+| `frontend/components/auth/LoginForm.tsx` | Shared portal-aware client/CA login form. | complete; CA Firewall |
+| `frontend/components/auth/SignupForm.tsx` | Shared client/CA signup and optional CA invite redemption. | complete; CA Firewall |
+| `frontend/app/page.tsx` | Responsive, translated fintech landing page with ambient motion and client/CA entry points. | complete; Fintech UI + i18n |
+| `frontend/app/login/page.tsx` | Client login route. | complete; CA Firewall |
+| `frontend/app/signup/page.tsx` | Client signup route. | complete; CA Firewall |
+| `frontend/app/ca/login/page.tsx` | CA portal login route. | complete; CA Firewall |
+| `frontend/app/ca/signup/page.tsx` | CA signup and invite route. | complete; CA Firewall |
+| `frontend/app/forgot-password/page.tsx` | Password-reset request and development code display. | complete; CA Firewall |
+| `frontend/app/reset-password/page.tsx` | One-time reset-code password update form. | complete; CA Firewall |
+| `frontend/app/account/page.tsx` | Profile, locale, password change, and CA invite redemption. | complete; CA Firewall + i18n |
+| `frontend/app/dashboard/page.tsx` | Protected Leak Ledger with animated exposure, readiness gauge, MSME seeding, and reconciliation. | complete; Frontend Layers 3/5 + motion + i18n |
+| `frontend/app/upload/page.tsx` | Protected invoice upload with client-side 1280px/JPEG 0.82 compression and localized review UI. | implemented; live Gemini gate pending |
+| `frontend/app/invoices/page.tsx` | Protected, translated invoice list with risk summaries and status filters. | complete; Frontend Layer 2 + i18n |
+| `frontend/app/invoices/[id]/page.tsx` | Translated rule review, validation, and WhatsApp dispute draft with phone normalization. | complete; Frontend Layer 2 + CA Firewall + i18n |
+| `frontend/app/notices/page.tsx` | Prioritized notice queue with upload, editable replies, approval, and localized UI. | complete; Frontend Layer 4 + i18n |
+| `frontend/app/pack/page.tsx` | Exposure and PDF pack, simulated filing receipt, audit trail, and translated UI. | complete; Frontend Layers 4 and 5 + i18n |
+| `frontend/app/accountant/page.tsx` | CA-only ranked client triage with animated exposure/readiness, sanitized flags, and trust scores. | complete; CA Firewall + motion + i18n |
+| `frontend/app/settings/page.tsx` | Owner-only CA assignment, invite-code display, and revocation. | complete; CA Firewall + i18n |
 
 Frontend Vercel env vars: `NEXT_PUBLIC_API_URL=https://aegis-gst-backend.vercel.app`
 
@@ -157,6 +173,10 @@ Each step has a verify gate. Do not proceed if the gate fails.
 
 Gate: `npm run build` succeeds locally.
 
+Progress: `apiClient` applies a 90-second timeout to `FormData` requests and
+keeps standard request timeouts at 25 seconds. The production build passes and
+the local API URL is configured.
+
 ### Step 2 — Shared UI primitives
 
 1. Create each file in `frontend/components/ui/`.
@@ -173,7 +193,7 @@ Gate: build succeeds; each primitive imports cleanly.
 
 Gate: landing renders; network tab shows `GET /auth/me` returning 200 (logged in) or 401 (logged out).
 
-Progress: the provider is mounted and the login/signup forms and root page use `apiClient`; no application page makes a raw `fetch()` call. Standard API calls time out after 25 seconds and multipart calls after 60 seconds; auth loading displays a wake-up message after 3 seconds. `refresh()` always clears loading in `finally` after success, 401, network error, or timeout.
+Progress: the provider is mounted and the login/signup forms and root page use `apiClient`; no application page makes a raw `fetch()` call. Standard API calls time out after 25 seconds and multipart calls after 90 seconds; auth loading displays a wake-up message after 3 seconds. `refresh()` always clears loading in `finally` after success, 401, network error, or timeout.
 
 ### Step 4 — Refactor existing pages
 
@@ -205,7 +225,7 @@ Progress: the authenticated dashboard displays the current organization and role
 2. Use `api.vision.analyzeImage(currentOrg.org_id, file)`.
 3. Verify end-to-end:
    - Upload a real bill image.
-   - Response in 3–45s (first upload) or <100ms (repeat).
+   - Response in up to 20s (first upload) or <100ms (repeat).
    - Extracted fields render next to the image.
    - Confidence `< 0.6` fields are highlighted amber.
    - Re-uploading the same image returns instantly with `duplicate: true`.
@@ -258,7 +278,7 @@ navbar and auth context provide en/hi/kn/ta/mr/te translations and a localized
 GST glossary; canonical rule IDs remain unchanged.
 
 Verification: `npm run lint` and `npm run build` pass. Backend approval
-persistence and all 33 backend tests pass; live browser integration and
+persistence and all 47 backend tests pass; live browser integration and
 deployment are not verified.
 
 ### Phase 5 — Simulated filing, audit history, and MSME demo data
@@ -270,8 +290,30 @@ with supplier trust data and a sample ASMT-10 notice. The pack page can
 simulate a filing, display its ARN and GSP disclaimer, and list the latest 50
 organization-scoped audit events, refreshing the trail after a simulation.
 
-Verification: all 33 backend tests, `npm run lint`, and `npm run build` pass.
+Verification: all 47 backend tests, `npm run lint`, and `npm run build` pass.
 Live browser integration and deployment are not verified.
+
+### Rate Shield, browser compression, and full-app localization
+
+Progress: implemented locally. Gemini accepts comma-separated API keys, rotates
+keys across attempts, cascades from Flash to Flash Lite, caps each upstream
+call at 12 seconds, uses a 0.5-second backoff for 429/503 responses, and stops
+the combined retry/fallback loop at 20 seconds. Notice extraction uses a
+persistent SHA-256 cache scoped to the source bytes and locale, while retaining
+a distinct notice/audit record for every upload. Login throttling is scoped to
+client IP plus normalized email (15 attempts per five minutes; process-local).
+Invoice images are compressed in the browser to at most 1280px wide at JPEG
+quality 0.82 before analysis.
+
+English and Hindi UI dictionaries now cover the landing, authentication,
+dashboard, upload, invoice, notice, audit-pack, account, settings, and CA
+workspace screens. Kannada, Tamil, Marathi, and Telugu retain localized GST
+glossary text and fall back to English for untranslated UI phrases. Rule IDs and
+source records remain canonical. The shell includes locale selection, distinct
+theme/account/settings controls, and animated number/status/gauge treatments.
+
+Verification: all 49 backend tests pass; `npm run lint` and `npm run build` pass.
+No live Gemini or browser-to-production integration has been exercised.
 
 ### Step 7 — Push and deploy
 
@@ -284,16 +326,18 @@ Live browser integration and deployment are not verified.
 
 Gate: full flow works on the live URL.
 
-### Step 8 — Remaining reserved shells
+### Step 8 — Remaining product surfaces
 
 Only after Step 7 is fully green:
 
 1. `/notices`, `/pack`, and `/accountant` workflows are implemented under
-   Frontend Layer 4. `/settings` still awaits a backend organization-settings
-   endpoint. The invoice routes are implemented under Frontend Layer 2.
-2. Reserves routes so future work just fills them in.
+   Frontend Layer 4. `/settings` manages CA viewer assignments; `/account`
+   manages profile and password flows. The invoice routes are implemented under
+   Frontend Layer 2 and include manual WhatsApp dispute drafts.
+2. CA route isolation, client data sanitization, and light/dark theme behavior
+   are implemented locally.
 
-Gate: routes exist; nothing regresses.
+Gate: routes exist; nothing regresses. Live deployment is not claimed.
 
 ---
 
@@ -321,9 +365,11 @@ Previously verified:
 Currently blocked:
 - The last observed backend health check at `https://aegis-gst-backend.vercel.app/health` returned Vercel `FUNCTION_INVOCATION_FAILED`; runtime logs identified production `AUTH_PEPPER` startup validation failure.
 
-Not yet verified or implemented:
+Not yet verified:
 - Valid invoice extraction against Gemini has not been exercised from the browser.
-- `/settings` remains unimplemented; Step 8 remains behind the deploy gate.
+- Production SMTP password-reset delivery has not been configured or verified.
+- The new CA, password recovery, and supplier dispute workflows have not been
+  deployed or exercised against the production backend.
 - The frontend/backend changes in this worktree have not been deployed.
 
 Available backend endpoints:
@@ -331,7 +377,8 @@ Available backend endpoints:
 - `GET /leak-ledger`, `POST /reconcile/gstr2b`, and `GET /suppliers/{gstin}/trust` are implemented in Backend Layer 3.
 - Notice triage, audit-pack generation, and accountant overview APIs power Frontend Layer 4.
 - `POST /filings/simulate`, `GET /audit-events`, and `POST /demo/seed` power Phase 5.
+- CA accounts, invites, sanitized client summaries, CA packs, account recovery,
+  credit readiness, and WhatsApp dispute drafts are implemented locally.
 
-Blocked on backend:
-- `PATCH /orgs/{id}` is not implemented. Layer 4 frontend/backend work is local;
-  deployment remains pending.
+Organization profile editing beyond CA access management is not implemented.
+The new local backend/frontend work remains undeployed.

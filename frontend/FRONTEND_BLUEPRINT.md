@@ -8,19 +8,24 @@ Page-by-page sitemap, what each page calls, and the shared UI + auth primitives 
 
 | Route | Auth required | Purpose | Backend calls |
 |---|---|---|---|
-| `/` | optional | Landing. Logged in → "Hi, email + org list"; logged out → Log in / Sign up buttons. | `GET /auth/me` |
-| `/login` | no | Login form. | `POST /auth/login` |
-| `/signup` | no | Signup form. | `POST /auth/signup` |
+| `/` | optional | Fintech landing. Signed-in clients see organizations; CAs continue to their workspace. | `GET /auth/me` |
+| `/login` | no | Client login with account-type enforcement. | `POST /auth/login` |
+| `/signup` | no | Client signup and organization creation. | `POST /auth/signup` |
+| `/ca/login` | no | CA login with portal mismatch protection. | `POST /auth/login` |
+| `/ca/signup` | no | CA account creation and invite redemption. | `POST /auth/signup`, `POST /ca/redeem-invite` |
+| `/forgot-password` | no | Request a one-time reset code. | `POST /auth/forgot-password` |
+| `/reset-password` | no | Validate reset code and set a new password. | `POST /auth/reset-password` |
 | `/dashboard` | yes | Owner home with live Leak Ledger, upload and reconciliation actions, and one-click MSME demo data when no issues are open. | `GET /auth/me`, `GET /leak-ledger`, `POST /reconcile/gstr2b`, `POST /demo/seed` |
 | `/upload` | yes | Upload a bill + review extracted fields side-by-side with the image. | `POST /documents/upload?org_id=` |
 | `/invoices` | yes | List of invoices for the current org. | `GET /invoices?org_id=` (planned) |
-| `/invoices/[id]` | yes | Invoice detail with confidence-highlighted fields. | `GET /invoices/{id}` (planned) |
+| `/invoices/[id]` | yes | Rule review, confidence-highlighted fields, and manual WhatsApp dispute draft. | `GET /invoices/{id}`, `POST /invoices/{id}/supplier-disputes` |
 | `/notices` | yes | Prioritized notices, deadlines, editable reply drafts, and approval. | `GET /notices?org_id=`, `POST /notices/upload`, `PATCH /notices/{id}/approve` |
 | `/pack` | yes | Current exposure, evidence checklist, PDF download, simulated filing receipt, and append-only audit trail. | `GET /leak-ledger`, `POST /packs/generate`, `POST /filings/simulate`, `GET /audit-events` |
-| `/settings` | yes | Org settings. | `PATCH /orgs/{org_id}` (planned) |
-| `/accountant` | yes | Multi-client CA triage queue ranked by exposure. | `GET /accountant/overview` |
+| `/settings` | yes (client owner) | Assign/revoke CA viewers for the active organization. | `/orgs/{org_id}/assign-ca`, `/assigned-cas` |
+| `/account` | yes | Profile, locale, password, and CA invite management. | `GET /auth/me`, `PATCH /auth/profile`, `/auth/change-password`, `/ca/redeem-invite` |
+| `/accountant` | yes (CA) | Assigned-client triage with sanitized flags and trust scores. | `GET /ca/clients`, `GET /ca/clients/{org_id}/summary`, `POST /ca/clients/{org_id}/pack` |
 
-The organization settings route still awaits a backend endpoint.
+Organization settings are limited to CA viewer assignment and revocation.
 
 ---
 
@@ -57,6 +62,11 @@ Mount `AuthProvider` in `app/layout.tsx` outside all page components.
 The provider also exposes the selected locale, translation helper, and
 GST glossary; the shared navbar offers English, Hindi, Kannada, Tamil, Marathi,
 and Telugu.
+
+The provider reads `account_type` and enforces portal isolation: CA accounts may
+use `/accountant` and `/account`; client accounts are redirected away from the
+CA workspace. `ThemeProvider` persists light/dark mode and uses the root class
+for deterministic theme styling.
 
 ### Page guard pattern
 
@@ -110,10 +120,15 @@ interface CardProps {
   title?: React.ReactNode;
   subtitle?: React.ReactNode;
   actions?: React.ReactNode;   // right-aligned in header
+  icon?: React.ReactNode;      // optional icon badge
   children: React.ReactNode;
   className?: string;
 }
 ```
+
+The global shell provides sticky desktop navigation, a five-item client mobile
+dock, a CA workspace link, six locale choices, the GST glossary, and a theme
+toggle.
 
 ### `Modal.tsx`
 
@@ -172,19 +187,27 @@ Behavior: red banner, dismiss button, optional "Try again" that calls `onRetry`.
 
 ### `/login`
 
-- Auth: public. If already logged in, redirect to `/`.
-- Submit: `api.auth.login({ email, password })`.
+- Auth: public client portal. If already logged in, redirect to the account-type workspace.
+- Submit: `api.auth.login({ email, password, expected_account_type: "client" })`.
 - Success: `await refresh()`; redirect only if the session is verified.
 - Failure: `ApiError` message → red text below form. 401 → "Invalid email or password." 422 → readable field-level messages.
 - Fields: `email` (required, type=email), `password` (required, type=password).
 
 ### `/signup`
 
-- Auth: public. If already logged in, redirect to `/`.
-- Submit: `api.auth.signup({ email, password, org_name })`.
+- Auth: public client portal. If already logged in, redirect to the account-type workspace.
+- Submit: `api.auth.signup({ email, password, account_type: "client", org_name })`.
 - Success: same as login — verify with `refresh()` then `router.push("/")`.
 - Failure: 409 → "This email is already registered. Try logging in." 422 → readable field-level messages.
 - Fields: `org_name` (required), `email` (required), `password` (required, min 8).
+
+### `/ca/login` and `/ca/signup`
+
+- CA signup creates no personal organization and returns a unique CA code.
+- A CA can enter an optional invite code at signup or redeem one later from
+  `/account`; pending invitations addressed to the CA email auto-link on signup
+  or login.
+- Authenticated CA users are restricted to `/accountant` and `/account`.
 
 ### `/dashboard`
 
@@ -196,6 +219,8 @@ Behavior: red banner, dismiss button, optional "Try again" that calls `onRetry`.
   - Live Leak Ledger with at-risk total, prioritized compliance findings, and supplier trust scores.
   - "Upload a bill" link to `/upload`, "View invoices" link to `/invoices`, and GSTR-2B reconciliation for owners and accountants.
 - When the ledger has no open issues, owners and accountants can load the idempotent sample MSME invoices, deterministic flags, supplier trust, and notice; refresh the ledger after seeding.
+- Show the deterministic 0–100 credit-readiness indicator. It is an
+  operational signal, not a lender or credit-bureau rating.
 - Actions: "Log out" button.
 
 ### `/invoices/[id]`
@@ -204,6 +229,9 @@ Behavior: red banner, dismiss button, optional "Try again" that calls `onRetry`.
 - Editable extracted fields show validation errors as the user edits them.
 - Keep confirmation disabled while any field fails the API's length, GSTIN format/checksum, amount-format, or amount-range validation. Null values remain allowed where the API contract allows them.
 - Submission revalidates the fields before calling `PATCH /invoices/{id}/confirm`; the backend remains the final validator. Confirmation records review of extracted data only. Open compliance flags remain active and are re-evaluated, but do not independently block confirmation.
+- Owners and accountants can save a supplier dispute draft from an open flag.
+  The `wa.me` link opens only after the user clicks it; no message is sent
+  automatically.
 
 ### `/upload`
 
@@ -226,7 +254,16 @@ Behavior: red banner, dismiss button, optional "Try again" that calls `onRetry`.
 
 - Invoice pages are implemented under Frontend Layer 2. The notice triage,
   audit-pack, and accountant overview workflows are implemented under Frontend
-  Layer 4. `/settings` still awaits a backend organization-settings endpoint.
+  Layer 4. `/settings` manages CA viewer assignments for organization owners.
+
+### CA firewall and account security
+
+- Client-only endpoints enforce `account_type="client"` in addition to
+  organization membership. The `/accountant` route is for CA accounts only.
+- CA viewers receive sanitized open flags and supplier trust scores; the UI
+  never presents document IDs, file URLs, or raw OCR in this view.
+- `/account` updates locale and password, shows a CA code, and redeems client
+  invitations. Forgot/reset password routes use one-time six-digit codes.
 
 ### Phase 5 — Demo data, simulated filing, and audit history
 
@@ -245,9 +282,13 @@ Behavior: red banner, dismiss button, optional "Try again" that calls `onRetry`.
 ## 5. Styling conventions
 
 - Tailwind is already set up.
-- Base font stack and colors match the current `app/globals.css`. Do not override globals per page.
-- The app uses a fixed light color scheme: `#f8fafc` background and `#0f172a` foreground.
-- `app/layout.tsx` (root) sets `<html>` / `<body>` and mounts `AuthProvider`.
+- `app/globals.css` defines light porcelain and dark obsidian tokens using the
+  root `.dark` class. System preference is read before first paint; explicit
+  theme choice persists in local storage.
+- `app/layout.tsx` (root) mounts `ThemeProvider`, `AuthProvider`, and the
+  responsive `AppShell`.
+- Currency, GSTIN, invoice numbers, percentages, and rule identifiers use
+  tabular numerals; rule identifiers stay canonical.
 - Default page padding: `p-8` inside a `max-w-*` container. Adjust per page.
 - Every page must be usable on mobile — Tailwind responsive classes (`md:`, `lg:`).
 

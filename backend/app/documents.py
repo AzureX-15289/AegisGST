@@ -10,12 +10,16 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session as DBSession
 
 from app.db import get_db
-from app.deps import current_user, require_role
+from app.deps import current_user, require_client_user, require_role
 from app.gemini import ExtractionError, extract_invoice, normalize_confidence
 from app.models import AuditEvent, Document, Invoice, User
 from app.rules_engine import evaluate_invoice
 
-router = APIRouter(prefix="/documents", tags=["documents"])
+router = APIRouter(
+    prefix="/documents",
+    tags=["documents"],
+    dependencies=[Depends(require_client_user)],
+)
 
 MAX_UPLOAD_SIZE = 10 * 1024 * 1024
 MAX_IMAGE_DIMENSION = 1920

@@ -19,6 +19,7 @@ export type AmountString = string;
 
 /** Confidence score in [0, 1]. 0 means "not extracted". */
 export type Confidence = number;
+export type AccountType = "client" | "ca";
 
 // ---------------------------------------------------------------------------
 // Auth request/response bodies
@@ -27,12 +28,34 @@ export type Confidence = number;
 export interface SignupRequest {
   email: string;
   password: string;
-  org_name: string;
+  account_type?: AccountType;
+  org_name?: string | null;
 }
 
 export interface LoginRequest {
   email: string;
   password: string;
+  expected_account_type?: AccountType | null;
+}
+
+export interface ChangePasswordRequest {
+  current_password: string;
+  new_password: string;
+}
+
+export interface ProfileUpdateRequest {
+  locale: "en" | "hi" | "kn" | "ta" | "mr" | "te";
+}
+
+export interface ForgotPasswordResponse {
+  ok: true;
+  demo_reset_code?: string;
+}
+
+export interface ResetPasswordRequest {
+  email: string;
+  reset_code: string;
+  new_password: string;
 }
 
 /** Both /auth/signup and /auth/login return this body. The session cookie is set on the response headers. */
@@ -48,12 +71,14 @@ export interface AuthLogoutResponse {
 // /auth/me
 // ---------------------------------------------------------------------------
 
-export type MembershipRole = "owner" | "accountant" | "reviewer";
+export type MembershipRole = "owner" | "accountant" | "reviewer" | "ca_viewer";
 
 export interface MeUser {
   id: Uuid;
   email: string;
   locale: string;
+  account_type: AccountType;
+  ca_code: string | null;
 }
 
 export interface MeMembership {
@@ -184,6 +209,7 @@ export interface LeakLedgerItem {
 export interface LeakLedgerResponse {
   total_at_risk: AmountString;
   active_issues_count: number;
+  credit_readiness_score: number;
   items: LeakLedgerItem[];
 }
 
@@ -258,6 +284,82 @@ export interface DemoSeedResponse {
   flag_count: number;
   total_at_risk: AmountString;
   sample_notice_exists: boolean;
+}
+
+export interface CaAssignmentResponse {
+  status: "assigned" | "pending";
+  user_id?: Uuid;
+  invite_id?: Uuid;
+  email: string | null;
+  ca_code?: string | null;
+  invite_code?: string;
+}
+
+export interface AssignedCaItem {
+  user_id: Uuid;
+  email: string;
+  ca_code: string | null;
+}
+
+export interface PendingCaInvite {
+  invite_id: Uuid;
+  email: string | null;
+  invite_code: string;
+  created_at: IsoDateTime;
+}
+
+export interface AssignedCasResponse {
+  assigned_cas: AssignedCaItem[];
+  pending_invites: PendingCaInvite[];
+}
+
+export interface CaClientSummary {
+  org_id: Uuid;
+  org_name: string;
+  total_at_risk: AmountString;
+  open_flags_count: number;
+  pending_invoices_count: number;
+}
+
+export interface CaClientFlag {
+  vendor_name: string | null;
+  vendor_gstin: string | null;
+  invoice_no: string | null;
+  category: string;
+  rule_id: string;
+  rule_version: string;
+  rule_title: string;
+  amount_at_risk: AmountString;
+  explanation: string;
+  created_at: IsoDateTime;
+}
+
+export interface CaSupplierTrustScore {
+  gstin: string;
+  legal_name: string | null;
+  score: number;
+  mismatch_count: number;
+  delayed_filings: number;
+  businesses_affected: number;
+  updated_at: IsoDateTime;
+}
+
+export interface CaClientDetail {
+  org_id: Uuid;
+  org_name: string;
+  total_at_risk: AmountString;
+  open_flags_count: number;
+  credit_readiness_score: number;
+  flags: CaClientFlag[];
+  supplier_trust_scores: CaSupplierTrustScore[];
+}
+
+export interface SupplierDisputeResponse {
+  dispute_id: Uuid;
+  status: "draft";
+  draft_message: string;
+  whatsapp_url: string;
+  created_at: IsoDateTime;
 }
 
 // ---------------------------------------------------------------------------

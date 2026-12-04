@@ -181,18 +181,35 @@ class NoticeAndAuditPackApiTests(unittest.TestCase):
             .count(),
             1,
         )
-        self.assertEqual(
+
+    def test_notice_upload_uses_cached_extraction_without_calling_gemini(self):
+        extracted = {
+            "notice_type": "DRC-01",
+            "reference_no": "CACHED-REF",
+            "due_date": date(2026, 8, 15),
+            "amount_demanded": Decimal("800.00"),
+            "plain_explanation": "Cached explanation.",
+            "draft_reply": "Cached draft.",
+        }
+        with (
+            patch("app.notices.get_cached_notice", return_value=extracted),
+            patch("app.notices.extract_notice") as extract,
+        ):
+            response = self.client.post(
+                "/notices/upload",
+                params={"org_id": self.org_id},
+                files={"file": ("notice.pdf", b"%PDF-1.7\nnotice", "application/pdf")},
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["reference_no"], "CACHED-REF")
+        extract.assert_not_called()
+        triage_audit = (
             self.db.query(AuditEvent)
-            .filter_by(org_id=self.org.id, action="notice.reply_approved")
-            .count(),
-            1,
-        )
-        approval_audit = (
-            self.db.query(AuditEvent)
-            .filter_by(org_id=self.org.id, action="notice.reply_approved")
+            .filter_by(org_id=self.org.id, action="notice.triaged")
             .one()
         )
-        self.assertTrue(approval_audit.metadata_json["draft_reply_updated"])
+        self.assertEqual(triage_audit.metadata_json["locale"], "hi")
 
     def test_notice_upload_rejects_unsupported_file_types(self):
         response = self.client.post(

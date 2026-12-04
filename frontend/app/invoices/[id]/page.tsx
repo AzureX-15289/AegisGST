@@ -16,11 +16,13 @@ import { Input } from "@/components/ui/Input";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { ApiError, api } from "@/lib/apiClient";
 import { useAuth } from "@/lib/authContext";
+import { useT } from "@/lib/i18n";
 import { fieldsNeedingReview } from "@/types/contracts";
 import type {
   ComplianceFlag,
   ExtractedInvoiceFields,
   InvoiceDetailResponse,
+  SupplierDisputeResponse,
 } from "@/types/contracts";
 
 const GSTIN_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -43,13 +45,22 @@ const invoiceFields: Array<{
   { key: "total", label: "Total", isAmount: true, maxLength: 16 },
 ];
 
-function formatRupees(value: string) {
+function formatRupees(value: string, locale: string) {
   const amount = Number.parseFloat(value);
   if (!Number.isFinite(amount)) return value;
-  return new Intl.NumberFormat("en-IN", {
+  return new Intl.NumberFormat(`${locale}-IN`, {
     style: "currency",
     currency: "INR",
   }).format(amount);
+}
+
+function normalizeSupplierPhone(value: string): string | null {
+  const digits = value.replace(/\D/g, "");
+  if (/^[6-9]\d{9}$/.test(digits)) return `+91${digits}`;
+  if (/^0[6-9]\d{9}$/.test(digits)) return `+91${digits.slice(1)}`;
+  if (/^91[6-9]\d{9}$/.test(digits)) return `+${digits}`;
+  if (/^[1-9]\d{7,14}$/.test(digits)) return `+${digits}`;
+  return null;
 }
 
 function flagSeverityClasses(flag: ComplianceFlag) {
@@ -94,7 +105,7 @@ function validateInvoiceFields(fields: ExtractedInvoiceFields) {
           : `Use no more than ${maxLength} characters.`;
       continue;
     }
-    if (key === "vendor_gstin" && !isValidGstin(value)) {
+       if (key === "vendor_gstin" && !isValidGstin(value)) {
       errors[key] =
         "Enter a valid 15-character GSTIN with the correct checksum.";
       continue;
@@ -119,14 +130,20 @@ export default function InvoiceDetailPage() {
     currentOrg,
     loading: authLoading,
     slowWakeup,
+    locale,
     refresh,
   } = useAuth();
+  const t = useT();
   const [invoice, setInvoice] = useState<InvoiceDetailResponse | null>(null);
   const [fields, setFields] = useState<ExtractedInvoiceFields | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [supplierPhone, setSupplierPhone] = useState("");
+  const [dispute, setDispute] = useState<SupplierDisputeResponse | null>(null);
+  const [disputeError, setDisputeError] = useState<string | null>(null);
+  const [creatingDispute, setCreatingDispute] = useState(false);
 
   const loadInvoice = useCallback(async () => {
     if (!currentOrg || !invoiceId) return;
@@ -225,7 +242,7 @@ export default function InvoiceDetailPage() {
     const allFieldErrors = { ...fieldErrors, ...localFieldErrors };
     if (Object.keys(allFieldErrors).length > 0) {
       setFieldErrors(allFieldErrors);
-      setError("Please correct the highlighted fields before confirming.");
+      setError(t("Please correct the highlighted fields before confirming."));
       return;
     }
     setSaving(true);
@@ -251,10 +268,45 @@ export default function InvoiceDetailPage() {
       setError(
         requestError instanceof Error
           ? requestError.message
-          : "Unable to confirm this invoice. Please try again.",
+          : t("Unable to confirm this invoice. Please try again."),
       );
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function createSupplierDispute(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!currentOrg || !invoice || creatingDispute) return;
+    setCreatingDispute(true);
+    setDisputeError(null);
+    setDispute(null);
+    try {
+      const selectedFlag = invoice.flags.find((flag) => flag.status === "open");
+      if (!selectedFlag) {
+        setDisputeError(t("There is no open compliance issue to discuss."));
+        return;
+      }
+      const normalizedPhone = normalizeSupplierPhone(supplierPhone);
+      if (!normalizedPhone) {
+        setDisputeError(t("Enter a valid phone number."));
+        return;
+      }
+      const result = await api.supplierDisputes.create(
+        currentOrg.org_id,
+        invoice.invoice_id,
+        normalizedPhone,
+        selectedFlag.id,
+      );
+      setDispute(result);
+    } catch (requestError) {
+      setDisputeError(
+        requestError instanceof Error
+          ? requestError.message
+          : t("Could not prepare a supplier message."),
+      );
+    } finally {
+      setCreatingDispute(false);
     }
   }
 
@@ -264,8 +316,8 @@ export default function InvoiceDetailPage() {
         <LoadingSpinner
           label={
             slowWakeup
-              ? "Waking up compliance server (first load takes ~15s)..."
-              : "Checking your session..."
+              ? t("Waking up compliance server (first load takes ~15s)...")
+              : t("Checking your session...")
           }
         />
       </main>
@@ -274,21 +326,21 @@ export default function InvoiceDetailPage() {
   if (!user) {
     return (
       <main className="flex min-h-[50vh] items-center justify-center p-8">
-        <LoadingSpinner label="Redirecting to login..." />
+        <LoadingSpinner label={t("Redirecting to login...")} />
       </main>
     );
   }
   if (!currentOrg) {
     return (
       <main className="flex min-h-[50vh] items-center justify-center p-8">
-        <LoadingSpinner label="Redirecting to your dashboard..." />
+        <LoadingSpinner label={t("Redirecting to your dashboard...")} />
       </main>
     );
   }
   if (loading) {
     return (
       <main className="flex min-h-[50vh] items-center justify-center p-8">
-        <LoadingSpinner label="Loading invoice review..." />
+        <LoadingSpinner label={t("Loading invoice review...")} />
       </main>
     );
   }
@@ -303,11 +355,11 @@ export default function InvoiceDetailPage() {
           href="/invoices"
           className="text-sm font-medium text-blue-700 underline"
         >
-          Back to invoices
+          {t("Back to invoices")}
         </Link>
         <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold text-gray-950">Invoice review</h1>
+            <h1 className="text-2xl font-bold text-gray-950">{t("Invoice review")}</h1>
             <p className="mt-1 text-sm text-gray-600">
               {invoice?.extracted.invoice_no || invoice?.id}
               {currentOrg ? ` · ${currentOrg.org_name}` : ""}
@@ -316,8 +368,8 @@ export default function InvoiceDetailPage() {
           {invoice && (
             <span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-medium capitalize text-gray-700">
               {invoice.status === "confirmed"
-                ? "Extraction confirmed"
-                : invoice.status.replaceAll("_", " ")}
+                ? t("Extraction confirmed")
+                : t(invoice.status.replaceAll("_", " "))}
             </span>
           )}
         </div>
@@ -325,7 +377,7 @@ export default function InvoiceDetailPage() {
 
       {error && (
         <ErrorBanner
-          message={error}
+          message={t(error)}
           onDismiss={() => setError(null)}
           onRetry={() => {
             setError(null);
@@ -338,12 +390,12 @@ export default function InvoiceDetailPage() {
       {invoice && fields && (
         <div className="grid items-start gap-6 lg:grid-cols-2">
           <Card
-            title="Deterministic compliance flags"
-            subtitle="These findings remain active until their underlying issues are corrected or verified."
+            title={t("Deterministic compliance flags")}
+            subtitle={t("These findings remain active until their underlying issues are corrected or verified.")}
           >
             {invoice.flags.length === 0 ? (
               <p className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm font-medium text-green-800">
-                No compliance issues detected
+                {t("No compliance issues detected")}
               </p>
             ) : (
               <ul className="space-y-3">
@@ -362,22 +414,24 @@ export default function InvoiceDetailPage() {
                       <span
                         className={`rounded-full px-2 py-1 text-xs font-medium ${flagSeverityClasses(flag)}`}
                       >
-                        {flag.category}
+                        {t(flag.category)}
                       </span>
                       {flag.severity && (
                         <span className="text-xs capitalize text-gray-500">
-                          {flag.severity}
+                          {t(flag.severity)}
                         </span>
                       )}
                     </div>
                     <p className="mt-3 text-sm font-semibold text-gray-900">
-                      {flag.title || flag.rule_id}
+                      {flag.title ? t(flag.title) : flag.rule_id}
                     </p>
                     <p className="mt-1 text-sm leading-6 text-gray-700">
-                      {flag.explanation}
+                      {t(flag.explanation)}
                     </p>
                     <p className="mt-3 text-sm font-medium text-gray-900">
-                      Amount at risk: {formatRupees(flag.amount_at_risk)}
+                      {t("Amount at risk: ₹{amount}", {
+                        amount: formatRupees(flag.amount_at_risk, locale),
+                      })}
                     </p>
                     <p className="mt-2 text-xs capitalize text-gray-500">
                       {flag.status}
@@ -393,14 +447,73 @@ export default function InvoiceDetailPage() {
                 rel="noreferrer"
                 className="mt-4 inline-flex text-sm font-medium text-blue-700 underline"
               >
-                Open source document
+                {t("Open source document")}
               </a>
+            )}
+            {canConfirm && invoice.flags.some((flag) => flag.status === "open") && (
+              <div className="mt-6 border-t border-slate-200 pt-5 dark:border-white/[0.08]">
+                <h3 className="font-semibold text-slate-900 dark:text-slate-100">
+                  {t("Draft a supplier dispute")}
+                </h3>
+                <p className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-400">
+                  {t("Prepare a factual reconciliation message. Nothing is sent until you open WhatsApp and choose to send it.")}
+                </p>
+                {disputeError && (
+                  <div className="mt-4">
+                    <ErrorBanner
+                      message={t(disputeError)}
+                      onDismiss={() => setDisputeError(null)}
+                    />
+                  </div>
+                )}
+                <form
+                  onSubmit={createSupplierDispute}
+                  className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end"
+                >
+                  <div className="flex-1">
+                    <Input
+                      label={t("Supplier WhatsApp number")}
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      placeholder="9876543210"
+                      required
+                      value={supplierPhone}
+                      onChange={(event) => setSupplierPhone(event.target.value)}
+                      hint={t(
+                        "Enter a 10-digit Indian mobile or an international phone number.",
+                      )}
+                    />
+                  </div>
+                  <Button type="submit" loading={creatingDispute}>
+                    {t("Prepare message")}
+                  </Button>
+                </form>
+                {dispute && (
+                  <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-400/20 dark:bg-emerald-400/10">
+                    <p className="text-sm font-semibold text-emerald-950 dark:text-emerald-100">
+                      {t("Draft saved. Review the message in WhatsApp before sending.")}
+                    </p>
+                    <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-emerald-900 dark:text-emerald-100">
+                      {dispute.draft_message}
+                    </p>
+                    <a
+                      href={dispute.whatsapp_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-4 inline-flex min-h-11 items-center justify-center rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700"
+                    >
+                      {t("Open WhatsApp")}
+                    </a>
+                  </div>
+                )}
+              </div>
             )}
           </Card>
 
           <Card
-            title="Review extracted fields"
-            subtitle="Confirming records that these extracted fields were reviewed; it does not clear open compliance flags."
+            title={t("Review extracted fields")}
+            subtitle={t("Confirming records that these extracted fields were reviewed; it does not clear open compliance flags.")}
           >
             <form
               className="space-y-4"
@@ -419,14 +532,18 @@ export default function InvoiceDetailPage() {
                     }
                   >
                     <Input
-                      label={label}
+                      label={t(label)}
                       type="text"
                       inputMode={isAmount ? "decimal" : undefined}
                       maxLength={maxLength}
                       value={value ?? ""}
                       disabled={!canConfirm || saving}
                       onChange={(event) => updateField(key, event.target.value)}
-                      error={fieldErrors[key] ?? validationErrors[key]}
+                      error={
+                        fieldErrors[key] ?? validationErrors[key]
+                          ? t(fieldErrors[key] ?? validationErrors[key]!)
+                          : undefined
+                      }
                       className={
                         needsReview
                           ? "border-amber-400 focus:border-amber-500 focus:ring-amber-100"
@@ -434,11 +551,13 @@ export default function InvoiceDetailPage() {
                       }
                       hint={
                         needsReview
-                          ? `Needs review · confidence ${Math.round(invoice.confidence[key] * 100)}%`
+                          ? t("Needs review · confidence {confidence}%", {
+                              confidence: Math.round(invoice.confidence[key] * 100),
+                            })
                           : key === "vendor_gstin"
-                            ? "Maximum 15 characters."
+                            ? t("Maximum 15 characters.")
                             : isAmount
-                              ? "Use up to 2 decimal places."
+                              ? t("Use up to 2 decimal places.")
                               : undefined
                       }
                     />
@@ -452,11 +571,11 @@ export default function InvoiceDetailPage() {
                   disabled={hasValidationErrors}
                   fullWidth
                 >
-                  Confirm extracted fields &amp; re-evaluate rules
+                  {t("Confirm extracted fields & re-evaluate rules")}
                 </Button>
               ) : (
                 <p className="rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-600">
-                  Only owners and accountants can confirm invoice changes.
+                  {t("Only owners and accountants can confirm invoice changes.")}
                 </p>
               )}
             </form>
