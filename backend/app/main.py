@@ -23,6 +23,13 @@ from app.packs import router as packs_router
 from app.phase5 import router as phase5_router
 from app.rules_engine import seed_rules
 from app.supplier_disputes import router as supplier_disputes_router
+import inspec
+import opentelemetry._logs as _otel_logs
+
+if len(inspect.signature(_otel_logs.get_logger).parameters) == 1:
+    _orig_get_logger = _otel_logs.get_logger
+    _otel_logs.get_logger = lambda name, *args, **kwargs: _orig_get_logger(name)
+
 
 
 @asynccontextmanager
@@ -34,7 +41,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     yield
 
 
-app = FastAPI(title="AegisGST API", lifespan=lifespan, telemetry=False)
+app = FastAPI(title="AegisGST API", lifespan=lifespan)
 
 ALLOWED_ORIGINS = {
     "http://localhost:3000",
