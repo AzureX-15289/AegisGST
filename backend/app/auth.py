@@ -2,6 +2,8 @@ import hashlib
 import os
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DBSession
 
 from app.db import get_db
@@ -19,7 +21,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 COOKIE_NAME = "session"
 COOKIE_MAX_AGE = 7 * 24 * 3600
-IS_PROD = os.getenv("ENVIRONMENT", "dev") == "production"
+IS_PROD = os.getenv("ENVIRONMENT", os.getenv("VERCEL_ENV", "dev")) == "production"
 
 
 def _set_cookie(response: Response, token: str) -> None:
@@ -50,14 +52,20 @@ def signup(
     response: Response,
     db: DBSession = Depends(get_db),
 ) -> dict[str, bool]:
-    email = str(payload.email)
-    if db.query(User).filter_by(email=email).first():
+    email = str(payload.email).strip().lower()
+    if db.query(User).filter(func.lower(User.email) == email).first():
         raise HTTPException(status_code=409, detail="email already registered")
 
     user = User(email=email, password_hash=hash_password(payload.password))
-    organization = Organization(name=payload.org_name)
+    organization = Organization(name=payload.org_name.strip())
     db.add_all([user, organization])
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        if db.query(User).filter(func.lower(User.email) == email).first():
+            raise HTTPException(status_code=409, detail="email already registered")
+        raise
 
     db.add(Membership(user_id=user.id, org_id=organization.id, role="owner"))
     token, token_hash = new_session_token()
@@ -80,7 +88,8 @@ def login(
     response: Response,
     db: DBSession = Depends(get_db),
 ) -> dict[str, bool]:
-    user = db.query(User).filter_by(email=str(payload.email)).first()
+    email = str(payload.email).strip().lower()
+    user = db.query(User).filter(func.lower(User.email) == email).first()
     if not user or not verify_password(user.password_hash, payload.password):
         raise HTTPException(status_code=401, detail="invalid email or password")
 
@@ -126,5 +135,6 @@ def me(user: User = Depends(current_user)) -> MeOut:
                 role=membership.role,
             )
             for membership in user.memberships
+            if membership.status == "active"
         ],
     )

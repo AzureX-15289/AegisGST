@@ -14,7 +14,7 @@ def current_user(
         raise HTTPException(401, "not authenticated")
     token_hash = hashlib.sha256(session.encode()).hexdigest()
     row = db.query(SessionModel).filter_by(token_hash=token_hash).first()
-    if not row or row.expires_at < datetime.utcnow():
+    if not row or row.expires_at <= datetime.utcnow():
         raise HTTPException(401, "session expired")
     user = db.query(User).filter_by(id=row.user_id).first()
     if not user:

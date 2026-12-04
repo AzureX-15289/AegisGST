@@ -1,0 +1,384 @@
+
+
+# AegisGST — Backend API Contract
+
+Everything the frontend must know about the backend, in one place. Field names, query params, response shapes, and cookies are exact. Any deviation breaks the contract.
+
+---
+
+## Base URL
+
+| Environment | Value |
+|---|---|
+| Local | `http://localhost:8000` |
+| Production | `https://aegis-gst-backend.vercel.app` |
+
+Read it in the frontend from `process.env.NEXT_PUBLIC_API_URL`. Set that variable in `frontend/.env.local` (local) and in the Vercel frontend project (production).
+
+There is NO `/api` prefix. Routes are at the root: `/health`, `/auth/login`, `/documents/upload`, etc.
+
+---
+
+## Auth mechanism — HTTP-only cookie, NOT Bearer
+
+- Login / signup set a cookie named `session` on the backend's origin.
+- Cookie flags: `HttpOnly`, `Secure` (prod), `SameSite=None` (prod) / `SameSite=Lax` (local).
+- JavaScript cannot read this cookie. There is no `Authorization` header. Do not attach a token manually.
+- Every request that needs the user must include `credentials: "include"` in `fetch` options (or `withCredentials: true` in axios).
+- If `credentials: "include"` is missing, the browser will not send the cookie and every authenticated route returns `401`.
+
+The frontend `apiClient` always sets `credentials: "include"`. Application pages must use this client rather than calling `fetch()` directly.
+
+---
+
+## CORS requirements
+
+Backend CORS config in `backend/app/main.py`:
+
+```
+allow_origins = ["http://localhost:3000", "https://aegisgst.vercel.app"]
+allow_credentials = True
+allow_methods = ["*"]
+allow_headers = ["*"]
+```
+
+Credentialed write requests (`POST`, `PUT`, `PATCH`, `DELETE`) also require an `Origin` in the allowlist. Requests from Vercel preview domains are rejected until their origins are explicitly added to the backend.
+
+Implications:
+- The frontend must run on `http://localhost:3000` locally, or `https://aegisgst.vercel.app` in production. Any other origin (including Vercel preview deployments like `xxx-git-branch.vercel.app`) will hit a CORS error on every request. To allow preview deployments, add their origins to `allow_origins` on the backend.
+- Because `allow_credentials` is `True`, the browser requires `credentials: "include"` on every cross-origin request.
+- Do not set `Content-Type: multipart/form-data` manually on file uploads — the browser must set it with the boundary.
+
+---
+
+## Error format
+
+All non-2xx responses return a JSON body with a `detail` field:
+
+```json
+{ "detail": "human-readable message" }
+```
+
+For FastAPI validation errors (HTTP 422), `detail` is an array:
+
+```json
+{
+  "detail": [
+    { "loc": ["body", "email"], "msg": "value is not a valid email address", "type": "value_error.email" }
+  ]
+}
+```
+
+The `apiClient` normalizes both forms into a single `ApiError` with `.status` and `.message`.
+
+Status codes:
+
+| Code | Meaning |
+|---|---|
+| 200 | OK |
+| 400 | Bad input (not an image, file too large) |
+| 401 | Not authenticated (no session cookie) |
+| 403 | Authenticated but not a member of that org |
+| 404 | Route not found or resource missing |
+| 409 | Conflict (email already registered) |
+| 422 | Request body failed validation |
+| 500 | Unhandled server error |
+| 502 | Upstream extraction provider failed |
+
+---
+
+## Endpoints
+
+### `GET /health`
+
+Public. No auth.
+
+Response `200`:
+
+```json
+{ "status": "ok", "db": "ok" }
+```
+
+If the database is unavailable, the endpoint responds with `503` and `{ "detail": "database unavailable" }`.
+
+---
+
+### `GET /`
+
+Public. No auth.
+
+Response `200`:
+
+```json
+{ "status": "ok", "service": "AegisGST API" }
+```
+
+---
+
+### `POST /auth/signup`
+
+Public. Sets a `session` cookie on success.
+
+Request body (`Content-Type: application/json`):
+
+```json
+{
+  "email": "owner@example.com",
+  "password": "min-8-chars",
+  "org_name": "Sharma Steel"
+}
+```
+
+Constraints: `password` min length 8, `org_name` min length 1, `email` must be a valid email.
+
+Response `200`:
+
+```json
+{ "ok": true }
+```
+
+Response `409`: `{ "detail": "email already registered" }`
+Response `422`: validation array.
+
+Side effects: creates `users` row, `organizations` row, `memberships` row with `role='owner'`, `sessions` row, sets `session` cookie.
+
+---
+
+### `POST /auth/login`
+
+Public. Sets a `session` cookie on success.
+
+Request body (`Content-Type: application/json`):
+
+```json
+{
+  "email": "owner@example.com",
+  "password": "min-8-chars"
+}
+```
+
+Response `200`:
+
+```json
+{ "ok": true }
+```
+
+Response `401`: `{ "detail": "invalid email or password" }`
+
+Side effects: creates a new `sessions` row, overwrites `session` cookie.
+
+---
+
+### `POST /auth/logout`
+
+Requires cookie. No body.
+
+Response `200`:
+
+```json
+{ "ok": true }
+```
+
+Idempotent — calling without a cookie still returns 200.
+
+---
+
+### `GET /auth/me`
+
+Requires cookie.
+
+Response `200`:
+
+```json
+{
+  "user": {
+    "id": "91714a1b-f384-4845-a171-4fe2f7cc58ba",
+    "email": "owner@example.com",
+    "locale": "en"
+  },
+  "memberships": [
+    {
+      "org_id": "fba26d0f-09c5-41a9-bea9-8c1a40e16320",
+      "org_name": "Sharma Steel",
+      "role": "owner"
+    }
+  ]
+}
+```
+
+Response `401`: `{ "detail": "not authenticated" }` or `{ "detail": "session expired" }`
+
+Notes:
+- `user.id` and `memberships[].org_id` are UUID strings.
+- `user.locale` is a string like `"en"` or `"hi"`. Default `"en"`.
+- `role` is one of `"owner"`, `"accountant"`, `"reviewer"`.
+
+---
+
+### `POST /documents/upload`
+
+Requires cookie. Requires `owner` or `accountant` membership on the target org.
+
+Query parameter (NOT a body field):
+
+| Name | Type | Required |
+|---|---|---|
+| `org_id` | UUID string | yes |
+
+The URL must be:
+
+```
+{baseUrl}/documents/upload?org_id={uuid}
+```
+
+Request body: `multipart/form-data`
+
+| Field name | Value | Notes |
+|---|---|---|
+| `file` | the image file | JPG/PNG only. `Content-Type` must start with `image/`. Max 10 MB before compression. Backend compresses and re-encodes to JPEG server-side. |
+
+Exactly one file. Form field name is `file` (not `image`, not `document`). Do not set `Content-Type` manually.
+
+Example (vanilla fetch — the apiClient wraps this):
+
+```ts
+const formData = new FormData();
+formData.append("file", file);
+const res = await fetch(`${baseUrl}/documents/upload?org_id=${orgId}`, {
+  method: "POST",
+  credentials: "include",
+  body: formData,
+});
+```
+
+Response `200`:
+
+```json
+{
+  "document_id": "b1c2...",
+  "invoice_id": "d3e4...",
+  "extracted": {
+    "vendor_name": "Sharma Steel Pvt Ltd",
+    "vendor_gstin": "27AABCS1234F1Z5",
+    "invoice_no": "INV-2024-0042",
+    "invoice_date": "2024-06-15",
+    "taxable": "10000.00",
+    "cgst": "900.00",
+    "sgst": "900.00",
+    "igst": null,
+    "total": "11800.00"
+  },
+  "confidence": {
+    "vendor_name": 0.98,
+    "vendor_gstin": 0.92,
+    "invoice_no": 0.95,
+    "invoice_date": 0.90,
+    "taxable": 0.88,
+    "cgst": 0.85,
+    "sgst": 0.85,
+    "igst": 0.0,
+    "total": 0.94
+  },
+  "status": "pending_review",
+  "duplicate": false
+}
+```
+
+Field notes:
+- Every field in `extracted` is `string | null`. Amounts are strings with 2 decimal places (`str(Decimal)`). Parse with `parseFloat` only at display time.
+- `extracted.igst` is `null` when CGST+SGST is used (intra-state).
+- `confidence` values are floats in `[0, 1]`. `0` means "not extracted". Use `< 0.6` as a review threshold.
+- `status` is always `"pending_review"` on creation.
+- `duplicate` is `true` when the same normalized image was already uploaded to the same org, and `false` for a new upload.
+
+Response `400`: invalid/non-JPEG/PNG image or file larger than 10 MB.
+Response `401`: `{ "detail": "not authenticated" }`
+Response `403`: `{ "detail": "forbidden" }`
+Response `422`: missing `org_id` query param or missing `file` field.
+Response `502`: `{ "detail": "extraction failed: <upstream reason>" }`
+
+Performance:
+- First upload of a new image: 3–45 s (Gemini round-trip + retries).
+- Re-upload of the same image (cache hit): <100 ms.
+- Cache is Postgres-backed — survives Vercel cold starts.
+
+---
+
+### `GET /invoices`
+
+Requires a session cookie and active membership in the requested organization.
+Owners, accountants, and reviewers may read invoices.
+
+Query parameters:
+
+| Name | Type | Required |
+|---|---|---|
+| `org_id` | UUID string | yes |
+| `status` | `pending_review`, `confirmed`, or `rejected` | no |
+
+Response `200` is an array containing invoice identifiers, supplier/invoice fields,
+`total` as a 2-decimal string or `null`, `status`, `created_at`,
+`open_flags_count`, and `amount_at_risk` as a 2-decimal string.
+The count and amount sum include only open compliance flags.
+
+---
+
+### `GET /invoices/{invoice_id}?org_id={uuid}`
+
+Requires a session cookie and active membership in the requested organization.
+Owners, accountants, and reviewers may read invoice details. An invoice outside
+the requested organization returns `404`.
+
+Response `200` includes `invoice_id`, `org_id`, `status`, `extracted` fields,
+normalized `confidence`, `created_at`, document metadata, and `compliance_flags`.
+Each flag includes `rule_id`, `rule_version`, `category`, rule title/description,
+severity, `amount_at_risk` as a 2-decimal string, explanation, status, and creation
+time.
+
+---
+
+### `PATCH /invoices/{invoice_id}/confirm?org_id={uuid}`
+
+Requires a session cookie and active owner or accountant membership in the
+requested organization.
+
+The JSON body must include all nine `extracted` fields from the upload response.
+Each field may be `null`; monetary values must be decimal strings with at most two
+fractional digits. JSON numeric amounts are rejected to avoid float-based
+rounding.
+
+On success, the invoice fields are updated, status becomes `confirmed`, compliance
+rules are re-evaluated, and an append-only audit event is recorded. Response `200`
+has the same shape as the invoice detail endpoint.
+
+---
+
+### Deterministic compliance rules
+
+The backend seeds these rules at startup. Every generated flag includes its rule
+identifier and version (`2026.1`); monetary calculations use decimal arithmetic.
+
+| Rule | Category | Condition | Amount at risk |
+|---|---|---|---|
+| `GST-001` | GST | A present supplier GSTIN fails format/checksum validation. | `cgst + sgst + igst` |
+| `GST-002` | GST | All monetary fields are present and `abs(taxable + cgst + sgst + igst - total) > 1.00`. | Absolute difference |
+| `GST-003` | GST | `igst > 0` and either `cgst > 0` or `sgst > 0`. | `igst` |
+| `DUP-001` | DUPLICATE | Same supplier GSTIN and invoice number exist on another invoice in the same organization. | `cgst + sgst + igst` |
+| `EWAY-001` | EWAY | `total > 50000.00`. | `0.00` |
+
+Each evaluation clears previous open flags for that invoice, stores current flags,
+and appends `invoice.evaluated`. Upload also appends `invoice.extracted`;
+confirmation appends `invoice.confirmed`. Audit events cannot be updated or
+deleted through ORM writes.
+
+---
+
+## Cookie summary
+
+| Cookie | Set by | Cleared by | HttpOnly | SameSite (local) | SameSite (prod) | Secure (prod) |
+|---|---|---|---|---|---|---|
+| `session` | `/auth/signup`, `/auth/login` | `/auth/logout` | yes | `Lax` | `None` | yes |
+
+The frontend never needs to read or set this cookie. It only needs `credentials: "include"` on requests.
+
+---

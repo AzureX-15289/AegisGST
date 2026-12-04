@@ -1,0 +1,188 @@
+// types/contracts.ts
+// Strict TypeScript interfaces matching the AegisGST backend contract.
+// Every field, casing, and nullability reflects exactly what the backend returns.
+// Do not add optionality the backend does not produce, and do not narrow
+// types that can be null.
+
+// ---------------------------------------------------------------------------
+// Primitive aliases
+// ---------------------------------------------------------------------------
+
+/** UUID v4 as a string. */
+export type Uuid = string;
+
+/** ISO timestamp or the server's naive UTC datetime string. */
+export type IsoDateTime = string;
+
+/** Decimal amount serialized as a string with 2 fractional digits (e.g. "11800.00"). */
+export type AmountString = string;
+
+/** Confidence score in [0, 1]. 0 means "not extracted". */
+export type Confidence = number;
+
+// ---------------------------------------------------------------------------
+// Auth request/response bodies
+// ---------------------------------------------------------------------------
+
+export interface SignupRequest {
+  email: string;
+  password: string;
+  org_name: string;
+}
+
+export interface LoginRequest {
+  email: string;
+  password: string;
+}
+
+/** Both /auth/signup and /auth/login return this body. The session cookie is set on the response headers. */
+export interface AuthOkResponse {
+  ok: true;
+}
+
+export interface AuthLogoutResponse {
+  ok: true;
+}
+
+// ---------------------------------------------------------------------------
+// /auth/me
+// ---------------------------------------------------------------------------
+
+export type MembershipRole = "owner" | "accountant" | "reviewer";
+
+export interface MeUser {
+  id: Uuid;
+  email: string;
+  locale: string;
+}
+
+export interface MeMembership {
+  org_id: Uuid;
+  org_name: string;
+  role: MembershipRole;
+}
+
+export interface MeResponse {
+  user: MeUser;
+  memberships: MeMembership[];
+}
+
+// ---------------------------------------------------------------------------
+// /documents/upload — ImageAnalysisResponse
+// ---------------------------------------------------------------------------
+
+/** Every field is either a string or null. Amounts are AmountString (2dp). */
+export interface ExtractedInvoiceFields {
+  vendor_name: string | null;
+  vendor_gstin: string | null;
+  invoice_no: string | null;
+  invoice_date: string | null;
+  taxable: AmountString | null;
+  cgst: AmountString | null;
+  sgst: AmountString | null;
+  igst: AmountString | null;
+  total: AmountString | null;
+}
+
+/** One confidence score per field in ExtractedInvoiceFields, plus the same keys. */
+export interface ExtractionConfidence {
+  vendor_name: Confidence;
+  vendor_gstin: Confidence;
+  invoice_no: Confidence;
+  invoice_date: Confidence;
+  taxable: Confidence;
+  cgst: Confidence;
+  sgst: Confidence;
+  igst: Confidence;
+  total: Confidence;
+}
+
+export type InvoiceStatus = "pending_review" | "confirmed" | "rejected";
+
+/** Response body of POST /documents/upload. */
+export interface ImageAnalysisResponse {
+  document_id: Uuid;
+  invoice_id: Uuid;
+  extracted: ExtractedInvoiceFields;
+  confidence: ExtractionConfidence;
+  status: InvoiceStatus;
+  /** true when the uploaded image matched a previous upload in the same org. */
+  duplicate: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Health & liveness
+// ---------------------------------------------------------------------------
+
+export interface HealthResponse {
+  status: "ok" | "down";
+  db: "ok" | "down";
+}
+
+export interface RootResponse {
+  status: "ok";
+  service: string;
+}
+
+// ---------------------------------------------------------------------------
+// Error shape returned by apiClient on non-2xx
+// ---------------------------------------------------------------------------
+
+export interface ApiErrorBodySimple {
+  detail: string;
+}
+
+export interface ApiErrorBodyValidation {
+  detail: Array<{
+    loc: Array<string | number>;
+    msg: string;
+    type: string;
+    input?: unknown;
+    ctx?: Record<string, unknown>;
+  }>;
+}
+
+export type ApiErrorBody = ApiErrorBodySimple | ApiErrorBodyValidation;
+
+// ---------------------------------------------------------------------------
+// Convenience: fields on ExtractedInvoiceFields that carry money
+// ---------------------------------------------------------------------------
+
+export const AMOUNT_FIELDS = [
+  "taxable",
+  "cgst",
+  "sgst",
+  "igst",
+  "total",
+] as const;
+
+export type AmountField = (typeof AMOUNT_FIELDS)[number];
+
+// ---------------------------------------------------------------------------
+// Convenience: fields on ExtractedInvoiceFields that carry text
+// ---------------------------------------------------------------------------
+
+export const TEXT_FIELDS = [
+  "vendor_name",
+  "vendor_gstin",
+  "invoice_no",
+  "invoice_date",
+] as const;
+
+export type TextField = (typeof TEXT_FIELDS)[number];
+
+// ---------------------------------------------------------------------------
+// Narrowing helper the UI uses to decide what needs human review
+// ---------------------------------------------------------------------------
+
+/**
+ * Returns the list of fields whose confidence is below `threshold`.
+ * Use this to highlight fields the owner must confirm before the invoice is usable.
+ */
+export function fieldsNeedingReview(
+  confidence: ExtractionConfidence,
+  threshold = 0.6
+): Array<keyof ExtractionConfidence> {
+  const keys = Object.keys(confidence) as Array<keyof ExtractionConfidence>;
+  return keys.filter((k) => confidence[k] < threshold);
+}

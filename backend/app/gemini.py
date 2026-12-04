@@ -5,6 +5,7 @@ import re
 import time
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
+import math
 from typing import Any
 
 from dotenv import load_dotenv
@@ -20,7 +21,7 @@ _client = (
         api_key=_api_key,
         http_options=types.HttpOptions(
             api_version="v1beta",
-            timeout=45_000,  # Six app-level attempts stay within Vercel's 300s limit.
+            timeout=90_000,  # 90s per attempt
         ),
     )
     if _api_key
@@ -31,8 +32,9 @@ MODELS = ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-3.6-flash"]
 
 PROMPT_VERSION = "v1"
 
-# Cache TTL in days. Override via env var; default 60.
 CACHE_TTL_DAYS = int(os.getenv("EXTRACTION_CACHE_TTL_DAYS", "60"))
+if CACHE_TTL_DAYS < 1:
+    raise ValueError("EXTRACTION_CACHE_TTL_DAYS must be at least 1")
 
 PROMPT = """You are reading a photographed invoice from an Indian business.
 Extract these fields. Return ONLY valid JSON, no markdown, no commentary.
@@ -85,13 +87,45 @@ def _to_decimal(value: Any) -> Decimal | None:
     if value is None or value == "":
         return None
     try:
-        return Decimal(str(value).replace(",", "").replace("₹", "").strip())
+        amount = Decimal(str(value).replace(",", "").replace("₹", "").strip())
+        if not amount.is_finite() or abs(amount) >= Decimal("1000000000000"):
+            return None
+        return amount.quantize(Decimal("0.01"))
     except (InvalidOperation, ValueError):
         return None
 
 
+def normalize_confidence(value: Any) -> dict[str, float]:
+    fields = (
+        "vendor_name",
+        "vendor_gstin",
+        "invoice_no",
+        "invoice_date",
+        "taxable",
+        "cgst",
+        "sgst",
+        "igst",
+        "total",
+    )
+    scores = value if isinstance(value, dict) else {}
+    normalized: dict[str, float] = {}
+    for field in fields:
+        try:
+            score = float(scores.get(field, 0))
+        except (TypeError, ValueError):
+            score = 0.0
+        normalized[field] = (
+            min(1.0, max(0.0, score)) if math.isfinite(score) else 0.0
+        )
+    return normalized
+
+
+class ExtractionError(RuntimeError):
+    """Raised when the model cannot return a usable invoice extraction."""
+
+
 def _call_gemini(image_bytes: bytes, mime_type: str) -> tuple[str, str]:
-    """Try each model with retries. Returns (raw_response_text, model_used)."""
+    """Single attempt per model (3 models = 3 attempts max)."""
     if _client is None:
         raise RuntimeError("GEMINI_API_KEY is not set")
 
@@ -99,46 +133,33 @@ def _call_gemini(image_bytes: bytes, mime_type: str) -> tuple[str, str]:
     overall_start = time.time()
 
     for model in MODELS:
-        for attempt in range(2):
-            started = time.time()
-            try:
-                response = _client.models.generate_content(
-                    model=model,
-                    contents=[
-                        types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
-                        PROMPT,
-                    ],
-                )
-                elapsed = time.time() - started
-                print(
-                    f"[gemini] SUCCESS model={model} attempt={attempt + 1} "
-                    f"took={elapsed:.1f}s total={time.time() - overall_start:.1f}s",
-                    flush=True,
-                )
-                return response.text or "{}", model
-            except Exception as e:
-                elapsed = time.time() - started
-                err = str(e)
-                last_err = e
-                print(
-                    f"[gemini] FAIL model={model} attempt={attempt + 1} "
-                    f"took={elapsed:.1f}s err={err[:120]}",
-                    flush=True,
-                )
-
-                transient = (
-                    "503" in err
-                    or "429" in err
-                    or "UNAVAILABLE" in err
-                    or "RESOURCE_EXHAUSTED" in err
-                    or "overloaded" in err.lower()
-                )
-
-                if transient and attempt == 0:
-                    time.sleep(2)
-                    continue
-
-                break
+        started = time.time()
+        try:
+            response = _client.models.generate_content(
+                model=model,
+                contents=[
+                    types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
+                    PROMPT,
+                ],
+            )
+            elapsed = time.time() - started
+            print(
+                f"[gemini] SUCCESS model={model} "
+                f"took={elapsed:.1f}s total={time.time() - overall_start:.1f}s",
+                flush=True,
+            )
+            return response.text or "{}", model
+        except Exception as e:
+            elapsed = time.time() - started
+            err = str(e)
+            last_err = e
+            print(
+                f"[gemini] FAIL model={model} "
+                f"took={elapsed:.1f}s err={err[:120]}",
+                flush=True,
+            )
+            # move to next model — no retry within a model
+            continue
 
     raise last_err if last_err else RuntimeError("all models failed")
 
@@ -150,17 +171,33 @@ def _parse(raw: str) -> dict[str, Any]:
     except json.JSONDecodeError as e:
         raise ValueError(f"Gemini returned invalid JSON: {e}") from e
 
+    if not isinstance(data, dict):
+        raise ValueError("Gemini response must be a JSON object")
+
+    def text_value(field: str, max_length: int) -> str | None:
+        value = data.get(field)
+        if value is None:
+            return None
+        if isinstance(value, (dict, list, bool)):
+            raise ValueError(f"Gemini returned an invalid {field}")
+        result = str(value).strip()
+        if len(result) > max_length:
+            raise ValueError(f"Gemini returned an oversized {field}")
+        return result or None
+
+    raw_confidence = data.get("confidence")
+
     return {
-        "vendor_name": data.get("vendor_name"),
-        "vendor_gstin": data.get("vendor_gstin"),
-        "invoice_no": data.get("invoice_no"),
-        "invoice_date": data.get("invoice_date"),
+        "vendor_name": text_value("vendor_name", 255),
+        "vendor_gstin": text_value("vendor_gstin", 15),
+        "invoice_no": text_value("invoice_no", 64),
+        "invoice_date": text_value("invoice_date", 16),
         "taxable": _to_decimal(data.get("taxable")),
         "cgst": _to_decimal(data.get("cgst")),
         "sgst": _to_decimal(data.get("sgst")),
         "igst": _to_decimal(data.get("igst")),
         "total": _to_decimal(data.get("total")),
-        "confidence": data.get("confidence", {}),
+        "confidence": normalize_confidence(raw_confidence),
     }
 
 
@@ -171,9 +208,9 @@ def extract_invoice(
 ) -> dict[str, Any]:
     """
     Postgres-backed cache with TTL. Same image + same prompt_version = cache hit.
-    Expired entries are treated as misses and refreshed in place on the next call.
+    Uses db.flush() (not commit) so the caller can commit atomically.
     """
-    from app.models import ExtractionCache  # local import avoids circular dep
+    from app.models import ExtractionCache
 
     sha = _sha256(image_bytes)
     now = datetime.utcnow()
@@ -185,11 +222,21 @@ def extract_invoice(
     )
 
     if cached and cached.expires_at > now:
-        return _parse(cached.result_json)
+        try:
+            return _parse(cached.result_json)
+        except (TypeError, ValueError):
+            db.delete(cached)
+            db.flush()
 
-    # Cache miss or expired → real Gemini call
-    raw, model = _call_gemini(image_bytes, mime_type)
-    result = _parse(raw)  # validate before caching
+    try:
+        raw, model = _call_gemini(image_bytes, mime_type)
+    except Exception as exc:
+        raise ExtractionError(str(exc)) from exc
+
+    try:
+        result = _parse(raw)
+    except (TypeError, ValueError) as exc:
+        raise ExtractionError(str(exc)) from exc
 
     new_expiry = now + timedelta(days=CACHE_TTL_DAYS)
 
@@ -209,6 +256,7 @@ def extract_invoice(
                 expires_at=new_expiry,
             )
         )
-    db.commit()
+
+    db.flush()  # push to DB; caller commits
 
     return result

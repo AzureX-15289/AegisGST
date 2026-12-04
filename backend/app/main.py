@@ -1,41 +1,78 @@
-import os
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import create_engine, text
+from collections.abc import AsyncGenerator
+from collections.abc import Awaitable, Callable
+from contextlib import asynccontextmanager
 
-from app.db import Base
-from app import models  # noqa: F401
+from fastapi import FastAPI
+from fastapi import Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi import HTTPException
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from starlette.responses import Response as StarletteResponse
+
+from app.db import Base, SessionLocal, engine
+from app import models as _models  # noqa: F401
 from app.auth import router as auth_router
 from app.documents import router as documents_router
+from app.invoices import router as invoices_router
+from app.rules_engine import seed_rules
 
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    "postgresql+psycopg://aegisgst:aegisgst_dev@localhost:5432/aegisgst",
-)
-engine = create_engine(DATABASE_URL, future=True)
 
-app = FastAPI(title="AegisGST API")
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+    with SessionLocal() as db:
+        seed_rules(db)
+        db.commit()
+    app.state.rule_library_seeded = True
+    yield
+
+
+app = FastAPI(title="AegisGST API", lifespan=lifespan)
+
+ALLOWED_ORIGINS = {
+    "http://localhost:3000",
+    "https://aegisgst.vercel.app",
+}
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "https://aegisgst.vercel.app",
-    ],
+    allow_origins=list(ALLOWED_ORIGINS),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def validate_write_origin(
+    request: Request,
+    call_next: Callable[[Request], Awaitable[StarletteResponse]],
+) -> StarletteResponse:
+    origin = request.headers.get("origin")
+    if (
+        request.method in {"POST", "PUT", "PATCH", "DELETE"}
+        and origin
+        and origin not in ALLOWED_ORIGINS
+    ):
+        return JSONResponse(status_code=403, content={"detail": "origin not allowed"})
+    return await call_next(request)
+
+
 Base.metadata.create_all(bind=engine)
+
 
 app.include_router(auth_router)
 app.include_router(documents_router)
+app.include_router(invoices_router)
 
 @app.get("/health")
 def health():
-    with engine.connect() as conn:
-        conn.execute(text("SELECT 1"))
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+    except SQLAlchemyError as exc:
+        raise HTTPException(status_code=503, detail="database unavailable") from exc
     return {"status": "ok", "db": "ok"}
 
 @app.get("/")

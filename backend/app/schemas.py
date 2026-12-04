@@ -1,15 +1,27 @@
-from pydantic import BaseModel, EmailStr, Field
+from decimal import Decimal, InvalidOperation
+from typing import Annotated
+
+from pydantic import (
+    BaseModel,
+    EmailStr,
+    Field,
+    StrictStr,
+    StringConstraints,
+    field_validator,
+)
 
 
 class SignupRequest(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=8)
-    org_name: str
+    password: str = Field(min_length=8, max_length=1024)
+    org_name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)
+    ]
 
 
 class LoginRequest(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(max_length=1024)
 
 
 class UserOut(BaseModel):
@@ -27,3 +39,38 @@ class MembershipOut(BaseModel):
 class MeOut(BaseModel):
     user: UserOut
     memberships: list[MembershipOut]
+
+
+AmountInput = Annotated[
+    StrictStr,
+    StringConstraints(pattern=r"^-?\d+(?:\.\d{1,2})?$", max_length=16),
+]
+InvoiceText255 = Annotated[StrictStr, StringConstraints(max_length=255)]
+InvoiceText64 = Annotated[StrictStr, StringConstraints(max_length=64)]
+InvoiceText16 = Annotated[StrictStr, StringConstraints(max_length=16)]
+InvoiceText15 = Annotated[StrictStr, StringConstraints(max_length=15)]
+
+
+class CorrectedExtractedInvoiceFields(BaseModel):
+    vendor_name: InvoiceText255 | None
+    vendor_gstin: InvoiceText15 | None
+    invoice_no: InvoiceText64 | None
+    invoice_date: InvoiceText16 | None
+    taxable: AmountInput | None
+    cgst: AmountInput | None
+    sgst: AmountInput | None
+    igst: AmountInput | None
+    total: AmountInput | None
+
+    @field_validator("taxable", "cgst", "sgst", "igst", "total")
+    @classmethod
+    def validate_amount_range(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            amount = Decimal(value)
+        except InvalidOperation as exc:
+            raise ValueError("amount must be a decimal string") from exc
+        if not amount.is_finite() or abs(amount) > Decimal("999999999999.99"):
+            raise ValueError("amount exceeds the supported invoice range")
+        return value

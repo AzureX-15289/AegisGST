@@ -1,0 +1,346 @@
+"use client";
+
+import Image from "next/image";
+import Link from "next/link";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { ErrorBanner } from "@/components/ui/ErrorBanner";
+import { Input } from "@/components/ui/Input";
+import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { ApiError, api } from "@/lib/apiClient";
+import { useAuth } from "@/lib/authContext";
+import { fieldsNeedingReview } from "@/types/contracts";
+import type {
+  ExtractionConfidence,
+  ExtractedInvoiceFields,
+  ImageAnalysisResponse,
+} from "@/types/contracts";
+
+const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const invoiceFields: Array<{
+  key: keyof ExtractedInvoiceFields;
+  label: string;
+  isAmount: boolean;
+}> = [
+  { key: "vendor_name", label: "Vendor", isAmount: false },
+  { key: "vendor_gstin", label: "Vendor GSTIN", isAmount: false },
+  { key: "invoice_no", label: "Invoice number", isAmount: false },
+  { key: "invoice_date", label: "Invoice date", isAmount: false },
+  { key: "taxable", label: "Taxable amount", isAmount: true },
+  { key: "cgst", label: "CGST", isAmount: true },
+  { key: "sgst", label: "SGST", isAmount: true },
+  { key: "igst", label: "IGST", isAmount: true },
+  { key: "total", label: "Total", isAmount: true },
+];
+
+function displayField(value: string | null, isAmount: boolean) {
+  if (value === null || value === "") return "Not detected";
+  if (!isAmount) return value;
+  const amount = Number.parseFloat(value);
+  return Number.isFinite(amount)
+    ? new Intl.NumberFormat("en-IN", {
+        style: "currency",
+        currency: "INR",
+      }).format(amount)
+    : value;
+}
+
+export default function UploadPage() {
+  const router = useRouter();
+  const {
+    user,
+    memberships,
+    currentOrg,
+    loading: authLoading,
+    refresh,
+    setCurrentOrg,
+  } = useAuth();
+  const [file, setFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [result, setResult] = useState<ImageAnalysisResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [retryable, setRetryable] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const previewRef = useRef<string | null>(null);
+  const canUpload =
+    currentOrg?.role === "owner" || currentOrg?.role === "accountant";
+
+  useEffect(() => {
+    if (!authLoading && !user) router.replace("/login");
+    else if (!authLoading && user && !currentOrg) router.replace("/dashboard");
+  }, [authLoading, currentOrg, router, user]);
+
+  useEffect(
+    () => () => {
+      if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+    },
+    [],
+  );
+
+  function chooseFile(event: ChangeEvent<HTMLInputElement>) {
+    const selected = event.currentTarget.files?.[0] ?? null;
+    event.currentTarget.value = "";
+    setError(null);
+    setRetryable(false);
+    setResult(null);
+
+    if (previewRef.current) {
+      URL.revokeObjectURL(previewRef.current);
+      previewRef.current = null;
+    }
+    setPreviewUrl(null);
+    setFile(null);
+
+    if (!selected) return;
+    if (!["image/jpeg", "image/png"].includes(selected.type)) {
+      setError("Choose a JPEG or PNG image.");
+      return;
+    }
+    if (selected.size > MAX_FILE_SIZE) {
+      setError("The image must be 10 MB or smaller.");
+      return;
+    }
+
+    const nextPreview = URL.createObjectURL(selected);
+    previewRef.current = nextPreview;
+    setPreviewUrl(nextPreview);
+    setFile(selected);
+  }
+
+  async function handleUpload() {
+    if (uploading || !file || !currentOrg) return;
+    const uploadFile = file;
+    const orgId = currentOrg.org_id;
+    setError(null);
+    setUploading(true);
+    try {
+      const analysis = await api.vision.analyzeImage(orgId, uploadFile);
+      setResult(analysis);
+      setRetryable(false);
+    } catch (requestError) {
+      if (requestError instanceof ApiError && requestError.isUnauthorized()) {
+        await refresh();
+        router.replace("/login");
+        return;
+      }
+      setRetryable(
+        !(requestError instanceof ApiError) || requestError.status >= 500,
+      );
+      setError(
+        requestError instanceof ApiError && requestError.status === 502
+          ? "Could not read this bill. Try another image or retry."
+          : requestError instanceof Error
+            ? requestError.message
+            : "Unable to extract invoice details. Please try again.",
+      );
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  function resetUpload() {
+    if (previewRef.current) {
+      URL.revokeObjectURL(previewRef.current);
+      previewRef.current = null;
+    }
+    setPreviewUrl(null);
+    setFile(null);
+    setResult(null);
+    setError(null);
+    setRetryable(false);
+  }
+
+  if (authLoading) {
+    return (
+      <main className="flex min-h-[50vh] items-center justify-center p-8">
+        <LoadingSpinner label="Checking your session..." />
+      </main>
+    );
+  }
+  if (!user) return null;
+  if (!currentOrg) {
+    return (
+      <main className="flex min-h-[50vh] items-center justify-center p-8">
+        <LoadingSpinner label="Redirecting to your dashboard..." />
+      </main>
+    );
+  }
+
+  const reviewFields = new Set<keyof ExtractionConfidence>(
+    result ? fieldsNeedingReview(result.confidence) : [],
+  );
+
+  return (
+    <main className="mx-auto w-full max-w-6xl space-y-6 p-6 py-10 md:p-8">
+      <header>
+        <Link href="/dashboard" className="text-sm font-medium text-blue-700 underline">
+          Back to dashboard
+        </Link>
+        <h1 className="mt-3 text-2xl font-bold text-gray-950">Upload a bill</h1>
+        <p className="mt-1 text-sm text-gray-600">
+          {currentOrg
+            ? `Uploading for ${currentOrg.org_name}.`
+            : "No organization is available for this account."}
+        </p>
+      </header>
+
+      {memberships.length > 1 && currentOrg && (
+        <label className="flex flex-wrap items-center gap-3 text-sm font-medium text-gray-800">
+          Organization
+          <select
+            aria-label="Current organization"
+            value={currentOrg.org_id}
+            disabled={uploading}
+            onChange={(event) => {
+              resetUpload();
+              setCurrentOrg(event.target.value);
+            }}
+            className="rounded-md border border-gray-300 bg-white px-3 py-2"
+          >
+            {memberships.map((membership) => (
+              <option key={membership.org_id} value={membership.org_id}>
+                {membership.org_name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      {error && (
+        <ErrorBanner
+          message={error}
+          onDismiss={() => setError(null)}
+          onRetry={
+            retryable && file && currentOrg
+              ? () => void handleUpload()
+              : undefined
+          }
+        />
+      )}
+
+      {!currentOrg ? (
+        <Card title="Organization required">
+          <p className="text-sm text-gray-600">
+            Join or create an organization before uploading invoices.
+          </p>
+        </Card>
+      ) : !canUpload ? (
+        <Card title="Upload permission required">
+          <p className="text-sm text-gray-600">
+            Only organization owners and accountants can upload invoices.
+          </p>
+        </Card>
+      ) : (
+        <>
+          {!result && (
+            <Card title="Select an invoice image">
+              <div className="space-y-4">
+                <Input
+                  label="Invoice image"
+                  type="file"
+                  accept="image/*"
+                  required
+                  disabled={uploading}
+                  onChange={chooseFile}
+                  hint="JPEG or PNG, up to 10 MB."
+                />
+                {previewUrl && (
+                  <div className="relative h-72 w-full overflow-hidden rounded-lg bg-gray-50">
+                    <Image
+                      src={previewUrl}
+                      alt="Selected invoice preview"
+                      fill
+                      unoptimized
+                      className="object-contain"
+                      sizes="(max-width: 768px) 100vw, 50vw"
+                    />
+                  </div>
+                )}
+                <Button
+                  type="button"
+                  loading={uploading}
+                  disabled={!file}
+                  onClick={() => void handleUpload()}
+                >
+                  Extract invoice details
+                </Button>
+              </div>
+            </Card>
+          )}
+
+          {result && (
+            <Card
+              title="Extraction review"
+              subtitle={`Invoice status: ${result.status.replaceAll("_", " ")}`}
+            >
+              {result.duplicate && (
+                <p className="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+                  This bill has already been uploaded for this org.
+                </p>
+              )}
+              <div className="grid gap-6 lg:grid-cols-2">
+                {previewUrl && (
+                  <div className="relative min-h-72 overflow-hidden rounded-lg bg-gray-50">
+                    <Image
+                      src={previewUrl}
+                      alt="Uploaded invoice"
+                      fill
+                      unoptimized
+                      className="object-contain"
+                      sizes="(max-width: 1024px) 100vw, 50vw"
+                    />
+                  </div>
+                )}
+                <dl className="grid content-start gap-3 sm:grid-cols-2">
+                  {invoiceFields.map(({ key, label, isAmount }) => {
+                    const confidence = result.confidence[key];
+                    const needsReview = reviewFields.has(key);
+                    return (
+                      <div
+                        key={key}
+                        className={`rounded-lg border p-3 ${
+                          needsReview
+                            ? "border-amber-300 bg-amber-50"
+                            : "border-gray-200 bg-white"
+                        }`}
+                      >
+                        <dt className="text-xs font-medium uppercase tracking-wide text-gray-500">
+                          {label}
+                        </dt>
+                        <dd className="mt-1 break-words text-sm font-medium text-gray-900">
+                          {displayField(result.extracted[key], isAmount)}
+                        </dd>
+                        <dd className="mt-1 text-xs text-gray-500">
+                          {needsReview
+                            ? (
+                                <span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-900">
+                                  Needs review
+                                </span>
+                              )
+                            : `${Math.round(confidence * 100)}% confidence`}
+                        </dd>
+                      </div>
+                    );
+                  })}
+                </dl>
+              </div>
+              <div className="mt-6 flex flex-wrap gap-3">
+                <Link
+                  href="/dashboard"
+                  className="inline-flex items-center rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+                >
+                  Back to dashboard
+                </Link>
+                <Button type="button" variant="secondary" onClick={resetUpload}>
+                  Upload another
+                </Button>
+              </div>
+            </Card>
+          )}
+        </>
+      )}
+    </main>
+  );
+}

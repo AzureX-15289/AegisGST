@@ -1,8 +1,9 @@
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, Numeric, String, Text
+from sqlalchemy import JSON, DateTime, ForeignKey, Numeric, String, Text, event
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -81,6 +82,61 @@ class Invoice(Base):
     confidence_json: Mapped[str] = mapped_column(Text, default="{}")
     status: Mapped[str] = mapped_column(String(20), default="pending_review")
     created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+
+
+class RuleLibrary(Base):
+    __tablename__ = "rule_library"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    version: Mapped[str] = mapped_column(String(16))
+    category: Mapped[str] = mapped_column(String(20))
+    title: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str] = mapped_column(Text)
+    default_severity: Mapped[str] = mapped_column(String(10))
+
+
+class ComplianceFlag(Base):
+    __tablename__ = "compliance_flags"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    org_id: Mapped[UUID] = mapped_column(ForeignKey("organizations.id"), index=True)
+    invoice_id: Mapped[UUID] = mapped_column(ForeignKey("invoices.id"), index=True)
+    rule_id: Mapped[str] = mapped_column(ForeignKey("rule_library.id"))
+    rule_version: Mapped[str] = mapped_column(String(16))
+    category: Mapped[str] = mapped_column(String(20))
+    amount_at_risk: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    explanation: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(10), default="open", index=True)
+    created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    rule: Mapped[RuleLibrary] = relationship()
+
+
+class AuditEvent(Base):
+    __tablename__ = "audit_events"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    org_id: Mapped[UUID] = mapped_column(ForeignKey("organizations.id"), index=True)
+    actor_user_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id"), nullable=True
+    )
+    entity_type: Mapped[str] = mapped_column(String(40))
+    entity_id: Mapped[UUID] = mapped_column()
+    action: Mapped[str] = mapped_column(String(80), index=True)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow, index=True)
+
+
+@event.listens_for(AuditEvent, "before_update")
+def _prevent_audit_event_update(
+    _mapper: Any, _connection: Any, _target: AuditEvent
+) -> None:
+    del _mapper, _connection, _target
+    raise ValueError("AuditEvent records are append-only")
+
+
+@event.listens_for(AuditEvent, "before_delete")
+def _prevent_audit_event_delete(
+    _mapper: Any, _connection: Any, _target: AuditEvent
+) -> None:
+    del _mapper, _connection, _target
+    raise ValueError("AuditEvent records are append-only")
 
 
 class ExtractionCache(Base):
