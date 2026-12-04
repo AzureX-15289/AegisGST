@@ -35,7 +35,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
 
 app = FastAPI(title="AegisGST API", lifespan=lifespan)
-app._native_telemetry = super(FastAPI, app).__call__
+app._native_telemetry.enabled = lambda: False
 
 ALLOWED_ORIGINS = {
     "http://localhost:3000",
