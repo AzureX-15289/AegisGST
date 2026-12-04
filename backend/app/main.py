@@ -23,7 +23,7 @@ from app.packs import router as packs_router
 from app.phase5 import router as phase5_router
 from app.rules_engine import seed_rules
 from app.supplier_disputes import router as supplier_disputes_router
-import inspec
+import inspect
 import opentelemetry._logs as _otel_logs
 
 if len(inspect.signature(_otel_logs.get_logger).parameters) == 1:
