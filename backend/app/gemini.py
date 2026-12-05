@@ -45,20 +45,20 @@ GST_GLOSSARY = {
     "due date": "last date for the taxpayer to respond or act",
 }
 
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v2"
 NOTICE_PROMPT_VERSION = "notice-v1"
 
 CACHE_TTL_DAYS = int(os.getenv("EXTRACTION_CACHE_TTL_DAYS", "60"))
 if CACHE_TTL_DAYS < 1:
     raise ValueError("EXTRACTION_CACHE_TTL_DAYS must be at least 1")
 
-PROMPT = """You are reading a photographed invoice from an Indian business.
+PROMPT = """You are reading an uploaded invoice or bill document for Indian GST compliance.
 Extract these fields. Return ONLY valid JSON, no markdown, no commentary.
 
 Schema:
 {
   "vendor_name":   string or null,
-  "vendor_gstin":  string or null (15 chars, GSTIN format),
+  "vendor_gstin":  string or null (15-character Indian GSTIN only, e.g. 27AABCU9603R1ZM),
   "invoice_no":    string or null,
   "invoice_date":  string or null (YYYY-MM-DD if possible),
   "taxable":       string or null (numeric only, no currency symbols),
@@ -81,10 +81,12 @@ Schema:
 
 Rules:
 - Do NOT calculate any tax. Extract only what is printed.
+- Extract ONLY the supplier/seller's 15-character Indian GSTIN into vendor_gstin. Never put customer GSTIN, 10-character PAN, or foreign VAT numbers into vendor_gstin.
 - If a field is not visible, set value to null and confidence to 0.
 - Numeric fields must be strings with only digits and one optional decimal point.
 - Return a single JSON object. Nothing else.
 """
+
 
 NOTICE_PROMPT = """You are a careful GST notice triage assistant.
 Read the supplied Indian GST notice image or PDF. Return ONLY one valid JSON
@@ -354,12 +356,18 @@ def _parse(raw: str) -> dict[str, Any]:
             raise ValueError(f"Gemini returned an oversized {field}")
         return result or None
 
+    raw_gstin = text_value("vendor_gstin", 64)
+    clean_gstin = re.sub(r"\s+", "", raw_gstin).upper() if raw_gstin else None
+    if clean_gstin and len(clean_gstin) != 15:
+        clean_gstin = None
+
     raw_confidence = data.get("confidence")
 
     return {
         "vendor_name": text_value("vendor_name", 255),
-        "vendor_gstin": text_value("vendor_gstin", 15),
+        "vendor_gstin": clean_gstin,
         "invoice_no": text_value("invoice_no", 64),
+
         "invoice_date": text_value("invoice_date", 16),
         "taxable": _to_decimal(data.get("taxable")),
         "cgst": _to_decimal(data.get("cgst")),
