@@ -53,21 +53,6 @@ RULES: tuple[dict[str, str], ...] = (
         "default_severity": "low",
     },
     {
-        "id": "RECON-001",
-        "version": RULE_VERSION,
-        "category": "GST",
-        "title": "Supplier invoice missing from GSTR-2B filing",
-        "description": "Supplier invoices must reconcile with the GSTR-2B filing.",
-        "default_severity": "high",
-    },
-)
-
-INVOICE_EVALUATION_RULE_IDS = (
-    "GST-001",
-    "GST-002",
-    "GST-003",
-    "DUP-001",
-    "EWAY-001",    {
         "id": "GST-004",
         "version": RULE_VERSION,
         "category": "GST",
@@ -102,6 +87,7 @@ INVOICE_EVALUATION_RULE_IDS = (
     "DUP-001",
     "EWAY-001",
 )
+
 
 
 
