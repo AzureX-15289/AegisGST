@@ -68,6 +68,9 @@ app.add_middleware(
 
 
 Base.metadata.create_all(bind=engine)
+with SessionLocal() as _seed_db:
+    seed_rules(_seed_db)
+    _seed_db.commit()
 if engine.dialect.name == "postgresql":
     with engine.begin() as connection:
         connection.execute(

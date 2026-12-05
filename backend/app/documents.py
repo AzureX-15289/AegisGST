@@ -135,6 +135,8 @@ def upload_document(
             .first()
         )
         if existing_inv:
+            evaluate_invoice(db, existing_inv, user.id)
+            db.commit()
             return _invoice_to_response(existing_doc, existing_inv, duplicate=True)
 
     # ── New upload ───────────────────────────────────────────────────

@@ -80,7 +80,7 @@ Schema:
 }
 
 Rules:
-- Do NOT calculate any tax. Extract only what is printed.
+- Extract printed values only; however, if an invoice prints multiple slab lines for the same tax type (e.g., CGST@2.5% and CGST@6%), sum them into that single tax field (cgst, sgst, or igst).
 - Extract ONLY the supplier/seller's 15-character Indian GSTIN into vendor_gstin. Never put customer GSTIN, 10-character PAN, or foreign VAT numbers into vendor_gstin.
 - If a field is not visible, set value to null and confidence to 0.
 - Numeric fields must be strings with only digits and one optional decimal point.
