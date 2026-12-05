@@ -62,23 +62,47 @@ RULES: tuple[dict[str, str], ...] = (
     },
 )
 
-REQUIRED_FIELDS = {
-    "GST-001": ("vendor_gstin", "Supplier GSTIN is missing"),
-    "GST-002": ("invoice_number", "Invoice number is missing"),
-    "GST-003": ("invoice_date", "Invoice date is missing"),
-    "GST-004": ("place_of_supply", "Place of supply is missing"),
-    "GST-005": ("taxable_value", "Taxable value is missing"),
-}
-
-
-
 INVOICE_EVALUATION_RULE_IDS = (
     "GST-001",
     "GST-002",
     "GST-003",
     "DUP-001",
+    "EWAY-001",    {
+        "id": "GST-004",
+        "version": RULE_VERSION,
+        "category": "GST",
+        "title": "Missing mandatory invoice particulars",
+        "description": "Invoice number, date, taxable value, and total amount are required to claim ITC.",
+        "default_severity": "high",
+    },
+    {
+        "id": "GST-005",
+        "version": RULE_VERSION,
+        "category": "GST",
+        "title": "Non-GST or zero-tax document",
+        "description": "Document lacks supplier GSTIN and Indian GST tax components (e.g., proforma, foreign, or unregistered bill).",
+        "default_severity": "medium",
+    },
+    {
+        "id": "RECON-001",
+        "version": RULE_VERSION,
+        "category": "GST",
+        "title": "Supplier invoice missing from GSTR-2B filing",
+        "description": "Supplier invoices must reconcile with the GSTR-2B filing.",
+        "default_severity": "high",
+    },
+)
+
+INVOICE_EVALUATION_RULE_IDS = (
+    "GST-001",
+    "GST-002",
+    "GST-003",
+    "GST-004",
+    "GST-005",
+    "DUP-001",
     "EWAY-001",
 )
+
 
 
 def seed_rules(db: DBSession) -> None:
@@ -175,25 +199,6 @@ def evaluate_invoice(
             )
         )
 
-    missing_fields: list[str] = []
-    if not (invoice.invoice_no or "").strip():
-        missing_fields.append("invoice number")
-    if getattr(invoice, "invoice_date", None) is None:
-        missing_fields.append("invoice date")
-    if invoice.taxable is None:
-        missing_fields.append("taxable value")
-    if invoice.total is None:
-        missing_fields.append("total amount")
-
-    if missing_fields:
-        flags.append(
-            _flag(
-                invoice,
-                rules["GST-004"],
-                tax_total,
-                f"Invoice is missing mandatory fields: {', '.join(missing_fields)}.",
-            )
-        )
     monetary_values = (
         invoice.taxable,
         invoice.cgst,
