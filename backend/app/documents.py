@@ -135,6 +135,18 @@ def upload_document(
             .first()
         )
         if existing_inv:
+            extracted = extract_invoice(data, mime_type, db)
+            existing_inv.vendor_name = extracted["vendor_name"]
+            existing_inv.vendor_gstin = extracted["vendor_gstin"]
+            existing_inv.invoice_no = extracted["invoice_no"]
+            existing_inv.invoice_date = extracted["invoice_date"]
+            existing_inv.taxable = extracted["taxable"]
+            existing_inv.cgst = extracted["cgst"]
+            existing_inv.sgst = extracted["sgst"]
+            existing_inv.igst = extracted["igst"]
+            existing_inv.total = extracted["total"]
+            existing_inv.confidence_json = json.dumps(extracted["confidence"])
+            db.flush()
             evaluate_invoice(db, existing_inv, user.id)
             db.commit()
             return _invoice_to_response(existing_doc, existing_inv, duplicate=True)

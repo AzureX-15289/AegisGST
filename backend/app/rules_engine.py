@@ -174,8 +174,19 @@ def evaluate_invoice(
 
     flags: list[ComplianceFlag] = []
     tax_total = _tax_total(invoice)
+    vendor_gstin = (invoice.vendor_gstin or "").strip()
 
-    if invoice.vendor_gstin and not _is_valid_gstin(invoice.vendor_gstin):
+    if not vendor_gstin:
+        if tax_total > ZERO:
+            flags.append(
+                _flag(
+                    invoice,
+                    rules["GST-001"],
+                    tax_total,
+                    f"Supplier GSTIN is missing on an invoice charging ₹{_money(tax_total)} in tax.",
+                )
+            )
+    elif not _is_valid_gstin(vendor_gstin):
         flags.append(
             _flag(
                 invoice,
@@ -184,6 +195,37 @@ def evaluate_invoice(
                 f"Supplier GSTIN {invoice.vendor_gstin!r} has an invalid format or checksum.",
             )
         )
+
+    missing_fields: list[str] = []
+    if not (invoice.invoice_no or "").strip():
+        missing_fields.append("invoice number")
+    if not (invoice.invoice_date or "").strip():
+        missing_fields.append("invoice date")
+    if invoice.taxable is None:
+        missing_fields.append("taxable value")
+    if invoice.total is None:
+        missing_fields.append("total amount")
+
+    if missing_fields:
+        flags.append(
+            _flag(
+                invoice,
+                rules["GST-004"],
+                tax_total,
+                f"Invoice is missing mandatory fields: {', '.join(missing_fields)}.",
+            )
+        )
+
+    if not vendor_gstin and tax_total == ZERO:
+        flags.append(
+            _flag(
+                invoice,
+                rules["GST-005"],
+                ZERO,
+                "Document has no Indian supplier GSTIN and ₹0.00 GST (proforma, foreign, or non-GST bill); ineligible for ITC.",
+            )
+        )
+
 
     monetary_values = (
         invoice.taxable,
