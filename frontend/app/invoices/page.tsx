@@ -7,19 +7,24 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ErrorBanner } from "@/components/ui/ErrorBanner";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { Modal } from "@/components/ui/Modal";
 import { ApiError, api } from "@/lib/apiClient";
 import { useAuth } from "@/lib/authContext";
 import { useT } from "@/lib/i18n";
 import type { InvoiceStatus, InvoiceSummary } from "@/types/contracts";
 
-type StatusFilter = "all" | "pending_review" | "confirmed";
+type StatusFilter = "all" | "missing" | "pending_review" | "confirmed";
 
 const statusTabs: Array<{ value: StatusFilter; label: string }> = [
   { value: "all", label: "All" },
+  { value: "missing", label: "Missing" },
   { value: "pending_review", label: "Pending review" },
   { value: "confirmed", label: "Extraction confirmed" },
 ];
 
+function isMissingInvoice(invoice: InvoiceSummary) {
+  return !invoice.vendor_gstin || invoice.open_flags_count > 0;
+}
 const LOCALE_TAGS = {
   en: "en-IN",
   hi: "hi-IN",
@@ -73,16 +78,23 @@ export default function InvoicesPage() {
     refresh,
   } = useAuth();
   const t = useT();
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+ const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [invoices, setInvoices] = useState<InvoiceSummary[]>([]);
+  const [missingPromptInvoice, setMissingPromptInvoice] =
+    useState<InvoiceSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const visibleInvoices =
+    statusFilter === "missing" ? invoices.filter(isMissingInvoice) : invoices;
 
   const loadInvoices = useCallback(async () => {
     if (!currentOrg) return;
     try {
       const status =
-        statusFilter === "all" ? undefined : statusFilter;
+        statusFilter === "all" || statusFilter === "missing"
+          ? undefined
+          : statusFilter;
       setInvoices(await api.invoices.list(currentOrg.org_id, status));
     } catch (requestError) {
       if (requestError instanceof ApiError && requestError.isUnauthorized()) {
@@ -112,7 +124,9 @@ export default function InvoicesPage() {
     if (authLoading || !user || !currentOrg) return;
     let active = true;
     const status =
-      statusFilter === "all" ? undefined : statusFilter;
+      statusFilter === "all" || statusFilter === "missing"
+        ? undefined
+        : statusFilter;
     api.invoices
       .list(currentOrg.org_id, status)
       .then((result) => {
@@ -212,7 +226,14 @@ export default function InvoicesPage() {
             variant={statusFilter === tab.value ? "primary" : "secondary"}
             disabled={loading}
             aria-pressed={statusFilter === tab.value}
-            className="min-h-8 shrink-0 whitespace-nowrap px-3 py-1 text-xs sm:min-h-10 sm:text-sm"
+            className={[
+              "min-h-8 shrink-0 whitespace-nowrap px-3 py-1 text-xs sm:min-h-10 sm:text-sm",
+              tab.value === "missing" && statusFilter !== "missing"
+                ? "border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200 dark:hover:bg-rose-500/20"
+                : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
             onClick={() => {
               if (statusFilter === tab.value) return;
               setError(null);
@@ -230,7 +251,7 @@ export default function InvoicesPage() {
           <div className="py-12">
             <LoadingSpinner label={t("Loading invoices...")} />
           </div>
-        ) : invoices.length === 0 ? (
+       ) : visibleInvoices.length === 0 ? (
           error ? null : (
             <p className="py-8 text-center text-sm text-gray-600">
               {t("No invoices found for this filter.")}
@@ -253,49 +274,78 @@ export default function InvoicesPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {invoices.map((invoice) => (
-                    <tr key={invoice.id} className="hover:bg-gray-50">
-                      <td className="px-3 py-4">
-                        <InvoiceLink invoice={invoice} />
-                      </td>
-                      <td className="px-3 py-4 text-gray-700">
-                        {invoice.vendor_gstin || "—"}
-                      </td>
-                      <td className="px-3 py-4 text-gray-700">
-                        {invoice.invoice_no || "—"}
-                      </td>
-                      <td className="px-3 py-4 text-gray-700">
-                        {invoice.invoice_date || "—"}
-                      </td>
-                      <td className="px-3 py-4 text-right tabular-nums text-gray-900">
-                        {formatRupees(invoice.total, locale)}
-                      </td>
-                      <td className="px-3 py-4">
-                        <span
-                          className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium capitalize ${statusClasses(invoice.status)}`}
-                        >
-                          {t(statusLabel(invoice.status))}
-                        </span>
-                      </td>
-                      <td className="px-3 py-4 text-right tabular-nums text-gray-700">
-                        {invoice.open_flags_count}
-                      </td>
-                      <td className="px-3 py-4 text-right tabular-nums font-medium text-gray-900">
-                        {formatRupees(invoice.total_amount_at_risk, locale)}
-                      </td>
-                    </tr>
-                  ))}
+                  {visibleInvoices.map((invoice) => {
+                    const missing = isMissingInvoice(invoice);
+                    return (
+                      <tr
+                        key={invoice.id}
+                        className={
+                          missing
+                            ? "bg-rose-50/40 hover:bg-rose-50/70 dark:bg-rose-500/[0.04] dark:hover:bg-rose-500/[0.08]"
+                            : "hover:bg-gray-50"
+                        }
+                      >
+                        <td className="px-3 py-4">
+                          {missing ? (
+                            <button
+                              type="button"
+                              onClick={() => setMissingPromptInvoice(invoice)}
+                              className="text-left font-medium text-rose-700 underline decoration-rose-300 underline-offset-2 hover:text-rose-900 dark:text-rose-300"
+                            >
+                              {invoice.vendor_name || invoice.invoice_no || t("Review invoice")}
+                            </button>
+                          ) : (
+                            <InvoiceLink invoice={invoice} />
+                          )}
+                        </td>
+                        <td className="px-3 py-4 text-gray-700">
+                          {invoice.vendor_gstin || (
+                            <span className="font-medium text-rose-600 dark:text-rose-300">
+                              {t("Missing")}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-4 text-gray-700">
+                          {invoice.invoice_no || "—"}
+                        </td>
+                        <td className="px-3 py-4 text-gray-700">
+                          {invoice.invoice_date || "—"}
+                        </td>
+                        <td className="px-3 py-4 text-right tabular-nums text-gray-900">
+                          {formatRupees(invoice.total, locale)}
+                        </td>
+                        <td className="px-3 py-4">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium capitalize ${statusClasses(invoice.status)}`}
+                            >
+                              {t(statusLabel(invoice.status))}
+                            </span>
+                            {missing && (
+                              <span className="inline-flex rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800 dark:bg-rose-500/20 dark:text-rose-200">
+                                {t("Missing")}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-3 py-4 text-right tabular-nums text-gray-700">
+                          {invoice.open_flags_count}
+                        </td>
+                        <td className="px-3 py-4 text-right tabular-nums font-medium text-gray-900">
+                          {formatRupees(invoice.total_amount_at_risk, locale)}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
 
             <ul className="space-y-3 md:hidden">
-              {invoices.map((invoice) => (
-                <li key={invoice.id}>
-                  <Link
-                    href={`/invoices/${invoice.id}`}
-                    className="block rounded-lg border border-gray-200 p-4 transition hover:border-blue-300 hover:bg-blue-50/40"
-                  >
+              {visibleInvoices.map((invoice) => {
+                const missing = isMissingInvoice(invoice);
+                const cardBody = (
+                  <>
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="truncate font-semibold text-gray-950">
@@ -305,11 +355,18 @@ export default function InvoicesPage() {
                           {invoice.invoice_no || t("Invoice number not detected")}
                         </p>
                       </div>
-                      <span
-                        className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium capitalize ${statusClasses(invoice.status)}`}
-                      >
-                        {t(statusLabel(invoice.status))}
-                      </span>
+                      <div className="flex shrink-0 flex-col items-end gap-1">
+                        <span
+                          className={`rounded-full px-2.5 py-1 text-xs font-medium capitalize ${statusClasses(invoice.status)}`}
+                        >
+                          {t(statusLabel(invoice.status))}
+                        </span>
+                        {missing && (
+                          <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800 dark:bg-rose-500/20 dark:text-rose-200">
+                            {t("Missing")}
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <dl className="mt-3 grid grid-cols-2 gap-2.5 text-xs sm:text-sm">
                       <div>
@@ -342,14 +399,78 @@ export default function InvoicesPage() {
                           {formatRupees(invoice.total_amount_at_risk, locale)}
                         </dd>
                       </div>
-                    </dl>
-                  </Link>
-                </li>
-              ))}
+</dl>
+                  </>
+                );
+                return (
+                  <li key={invoice.id}>
+                    {missing ? (
+                      <button
+                        type="button"
+                        onClick={() => setMissingPromptInvoice(invoice)}
+                        className="block w-full rounded-lg border border-rose-200 bg-rose-50/40 p-4 text-left transition hover:border-rose-300 hover:bg-rose-50/70 dark:border-rose-500/25 dark:bg-rose-500/[0.04]"
+                      >
+                        {cardBody}
+                      </button>
+                    ) : (
+                      <Link
+                        href={`/invoices/${invoice.id}`}
+                        className="block rounded-lg border border-gray-200 p-4 transition hover:border-blue-300 hover:bg-blue-50/40"
+                      >
+                        {cardBody}
+                      </Link>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </>
         )}
       </Card>
+
+      <Modal
+        open={Boolean(missingPromptInvoice)}
+        onClose={() => setMissingPromptInvoice(null)}
+        title={t("Missing GST or compliance details")}
+        description={
+          missingPromptInvoice
+            ? t(
+                "Upload a clearer or updated bill for {vendor}, or edit its GSTIN and re-run the compliance check.",
+                {
+                  vendor:
+                    missingPromptInvoice.vendor_name ||
+                    missingPromptInvoice.invoice_no ||
+                    t("this invoice"),
+                },
+              )
+            : undefined
+        }
+      >
+        {missingPromptInvoice && (
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                const targetId = missingPromptInvoice.id;
+                setMissingPromptInvoice(null);
+                router.push(`/invoices/${targetId}`);
+              }}
+            >
+              {t("Edit & re-check")}
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                setMissingPromptInvoice(null);
+                router.push("/upload");
+              }}
+            >
+              {t("Upload updated bill")}
+            </Button>
+          </div>
+        )}
+      </Modal>
     </main>
   );
 }

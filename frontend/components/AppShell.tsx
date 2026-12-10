@@ -251,7 +251,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   "flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold uppercase transition-colors",
                   openMenu === "language"
                     ? "bg-slate-100 text-slate-950 dark:bg-white/[0.08] dark:text-white"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/[0.06]",
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/[0.06] dark:hover:text-white",
                 ].join(" ")}
               >
                 <Icon name="globe" className="h-4 w-4" />
