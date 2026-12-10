@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session as DBSession
 
 from app.db import get_db
 from app.deps import current_user, require_client_user, require_role
-from app.documents import _compress_image
+from app.documents import _compress_image, resolve_upload_mime_type
 from app.gemini import ExtractionError, extract_notice, get_cached_notice
 from app.models import AuditEvent, Notice, User
 from app.schemas import NoticeReplyApproval
@@ -19,8 +19,9 @@ router = APIRouter(
 READ_ROLES = ["owner", "accountant", "reviewer"]
 WRITE_ROLES = ["owner", "accountant"]
 MAX_NOTICE_SIZE = 20 * 1024 * 1024
-ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/jpg", "image/png"}
-ALLOWED_NOTICE_TYPES = ALLOWED_IMAGE_TYPES | {"application/pdf"}
+ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/jpg", "image/png", "image/webp"}
+DIRECT_NOTICE_TYPES = {"application/pdf", "image/heic", "image/heif", "image/avif"}
+ALLOWED_NOTICE_TYPES = ALLOWED_IMAGE_TYPES | DIRECT_NOTICE_TYPES
 CENT = Decimal("0.01")
 
 
@@ -47,7 +48,7 @@ def upload_notice(
     db: DBSession = Depends(get_db),
 ) -> dict[str, object]:
     require_role(org_id, WRITE_ROLES)(user=user, db=db)
-    content_type = (file.content_type or "").split(";", maxsplit=1)[0].strip().lower()
+    content_type = resolve_upload_mime_type(file)
     if content_type not in ALLOWED_NOTICE_TYPES:
         raise HTTPException(
             status_code=400,
@@ -67,6 +68,9 @@ def upload_notice(
     elif content_type == "application/pdf":
         if not source.startswith(b"%PDF-"):
             raise HTTPException(status_code=400, detail="The uploaded PDF is invalid.")
+        data = source
+        mime_type = content_type
+    elif content_type in DIRECT_NOTICE_TYPES:
         data = source
         mime_type = content_type
     else:

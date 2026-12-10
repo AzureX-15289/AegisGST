@@ -1,5 +1,5 @@
 "use client";
-
+import { PageHeader } from "@/components/ui/PageHeader";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
@@ -123,6 +123,7 @@ export default function UploadPage() {
   const [retryable, setRetryable] = useState(false);
   const [uploading, setUploading] = useState(false);
   const previewRef = useRef<string | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const canUpload =
     currentOrg?.role === "owner" || currentOrg?.role === "accountant";
 
@@ -153,18 +154,23 @@ export default function UploadPage() {
     setFile(null);
 
     if (!selected) return;
-    if (!["image/jpeg", "image/png"].includes(selected.type)) {
-      setError(t("Choose a JPEG or PNG image."));
+    const isImage =
+      selected.type.startsWith("image/") ||
+      /\.(jpe?g|png|webp|heic|heif|avif)$/i.test(selected.name);
+    if (!isImage && selected.size > MAX_FILE_SIZE) {
+      setError(t("The file must be 10 MB or smaller."));
       return;
     }
-    if (selected.size > MAX_FILE_SIZE) {
-      setError(t("The image must be 10 MB or smaller."));
+    if (selected.size > 25 * 1024 * 1024) {
+      setError(t("The file must be 25 MB or smaller."));
       return;
     }
 
-    const nextPreview = URL.createObjectURL(selected);
-    previewRef.current = nextPreview;
-    setPreviewUrl(nextPreview);
+    if (isImage) {
+      const nextPreview = URL.createObjectURL(selected);
+      previewRef.current = nextPreview;
+      setPreviewUrl(nextPreview);
+    }
     setFile(selected);
   }
 
@@ -175,8 +181,22 @@ export default function UploadPage() {
     setError(null);
     setUploading(true);
     try {
-      const compressedFile = await compressImageFile(uploadFile);
-      const analysis = await api.vision.analyzeImage(orgId, compressedFile);
+      let fileToUpload = uploadFile;
+      const isImage =
+        uploadFile.type.startsWith("image/") ||
+        /\.(jpe?g|png|webp|heic|heif|avif)$/i.test(uploadFile.name);
+      if (isImage) {
+        try {
+          fileToUpload = await compressImageFile(uploadFile);
+        } catch {
+          fileToUpload = uploadFile;
+        }
+      }
+      if (fileToUpload.size > MAX_FILE_SIZE) {
+        setError(t("The file must be 10 MB or smaller."));
+        return;
+      }
+      const analysis = await api.vision.analyzeImage(orgId, fileToUpload);
       setResult(analysis);
       setRetryable(false);
     } catch (requestError) {
@@ -246,18 +266,18 @@ export default function UploadPage() {
 
   return (
     <main className="mx-auto w-full max-w-6xl space-y-6 p-6 py-10 md:p-8">
-      <header>
-        <Link href="/dashboard" className="text-sm font-medium text-blue-700 underline">
-          {t("Back to dashboard")}
-        </Link>
-        <h1 className="mt-3 text-2xl font-bold text-gray-950">{t("Upload a bill")}</h1>
-        <p className="mt-1 text-sm text-gray-600">
-          {currentOrg
+      <PageHeader
+        backHref="/dashboard"
+        backLabel={t("Back to dashboard")}
+        eyebrow={t("Bill extraction")}
+        title={t("Upload a bill")}
+        subtitle={
+          currentOrg
             ? t("Uploading for {org}.", { org: currentOrg.org_name })
-            : t("No organization is available for this account.")}
-        </p>
-      </header>
-
+            : t("No organization is available for this account.")
+        }
+        orgName={currentOrg?.org_name}
+      />
       {memberships.length > 1 && currentOrg && (
         <label className="flex flex-wrap items-center gap-3 text-sm font-medium text-gray-800">
           {t("Organization")}
@@ -307,19 +327,29 @@ export default function UploadPage() {
       ) : (
         <>
           {!result && (
-            <Card title={t("Select an invoice image")}>
+            <Card title={t("Select or capture a bill")}>
               <div className="space-y-4">
                 <Input
-                  label={t("Invoice image")}
+                  label={t("Invoice file")}
                   type="file"
-                  accept="image/*"
-                  required
+                  accept="image/*,.pdf,application/pdf,.csv,.txt"
                   disabled={uploading}
                   onChange={chooseFile}
-                  hint={t("JPEG or PNG, up to 10 MB.")}
+                  hint={t("PDF, photo, or image up to 10 MB.")}
                 />
-                {previewUrl && (
-                  <div className="relative h-72 w-full overflow-hidden rounded-lg bg-gray-50">
+
+                <input
+                  ref={cameraInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  disabled={uploading}
+                  onChange={chooseFile}
+                  className="sr-only"
+                />
+
+                {previewUrl ? (
+                  <div className="relative h-64 w-full overflow-hidden rounded-xl bg-slate-50 dark:bg-[#141C2F]">
                     <Image
                       src={previewUrl}
                       alt={t("Selected invoice preview")}
@@ -329,15 +359,52 @@ export default function UploadPage() {
                       sizes="(max-width: 768px) 100vw, 50vw"
                     />
                   </div>
-                )}
-                <Button
-                  type="button"
-                  loading={uploading}
-                  disabled={!file}
-                  onClick={() => void handleUpload()}
-                >
-                  {uploading ? t("Preparing image and extracting...") : t("Extract invoice details")}
-                </Button>
+                ) : file ? (
+                  <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm dark:border-white/10 dark:bg-[#141C2F]">
+                    <span className="truncate font-medium text-slate-800 dark:text-slate-100">
+                      {file.name}
+                    </span>
+                    <span className="ml-3 shrink-0 font-mono text-xs text-slate-500">
+                      {file.type || t("Document")}
+                    </span>
+                  </div>
+                ) : null}
+
+                <div className="flex flex-col gap-2.5 sm:flex-row">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={uploading}
+                    onClick={() => cameraInputRef.current?.click()}
+                    className="w-full sm:w-auto"
+                  >
+                    <span className="inline-flex items-center justify-center gap-2">
+                      <svg
+                        className="h-4 w-4 shrink-0"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z" />
+                        <circle cx="12" cy="13" r="3" />
+                      </svg>
+                      <span>{t("Take photo")}</span>
+                    </span>
+                  </Button>
+                  <Button
+                    type="button"
+                    loading={uploading}
+                    disabled={!file}
+                    onClick={() => void handleUpload()}
+                    className="w-full sm:w-auto"
+                  >
+                    {uploading ? t("Extracting...") : t("Extract invoice details")}
+                  </Button>
+                </div>
               </div>
             </Card>
           )}

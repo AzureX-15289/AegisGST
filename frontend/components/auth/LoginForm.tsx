@@ -80,26 +80,26 @@ export function LoginForm({ accountType }: { accountType: AccountType }) {
           </div>
         </section>
 
-        <Card className="w-full p-6 sm:p-8">
-          <header className="mb-6">
-            <p className="text-sm font-semibold text-indigo-600 dark:text-indigo-300">
+<Card className="w-full p-4 sm:p-8">
+          <header className="mb-4 sm:mb-6">
+            <p className="text-xs font-semibold text-indigo-600 dark:text-indigo-300 sm:text-sm">
               {t(caPortal ? "CA workspace" : "Client workspace")}
             </p>
-            <h2 className="mt-2 text-2xl font-bold tracking-tight text-slate-950 dark:text-white">
+            <h2 className="mt-1 text-xl font-bold tracking-tight text-slate-950 dark:text-white sm:mt-2 sm:text-2xl">
               {t("Welcome back")}
             </h2>
-            <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+            <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 sm:mt-2 sm:text-sm">
               {t("Sign in to continue to your secure AegisGST portal.")}
             </p>
           </header>
 
           {error && (
-            <div className="mb-5">
+            <div className="mb-4 sm:mb-5">
               <ErrorBanner message={t(error)} onDismiss={() => setError(null)} />
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <form onSubmit={handleSubmit} className="space-y-3.5 sm:space-y-5">
             <Input
               label={t("Email address")}
               type="email"
@@ -119,7 +119,7 @@ export function LoginForm({ accountType }: { accountType: AccountType }) {
             <div className="flex justify-end">
               <Link
                 href="/forgot-password"
-                className="text-sm font-semibold text-indigo-700 hover:text-indigo-900 dark:text-indigo-300 dark:hover:text-indigo-200"
+                className="text-xs font-semibold text-indigo-700 hover:text-indigo-900 dark:text-indigo-300 dark:hover:text-indigo-200 sm:text-sm"
               >
                 {t("Forgot password?")}
               </Link>
@@ -129,7 +129,7 @@ export function LoginForm({ accountType }: { accountType: AccountType }) {
             </Button>
           </form>
 
-          <p className="mt-6 text-center text-sm text-slate-600 dark:text-slate-400">
+          <p className="mt-4 text-center text-xs text-slate-600 dark:text-slate-400 sm:mt-6 sm:text-sm">
             {t(caPortal ? "New to the CA portal?" : "New to AegisGST?")}{" "}
             <Link
               href={caPortal ? "/ca/signup" : "/signup"}

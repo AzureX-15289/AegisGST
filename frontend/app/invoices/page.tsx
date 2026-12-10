@@ -1,5 +1,5 @@
 "use client";
-
+import { PageHeader } from "@/components/ui/PageHeader";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -175,21 +175,18 @@ export default function InvoicesPage() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-7xl space-y-6 p-6 py-10 md:p-8">
-      <header>
-        <Link
-          href="/dashboard"
-          className="text-sm font-medium text-blue-700 underline"
-        >
-          {t("Back to dashboard")}
-        </Link>
-        <h1 className="mt-3 text-2xl font-bold text-gray-950">{t("Invoices")}</h1>
-        <p className="mt-1 text-sm text-gray-600">
-          {t("Review extracted invoices and deterministic compliance flags for {org}.", {
-            org: currentOrg.org_name,
-          })}
-        </p>
-      </header>
+    <main className="mx-auto w-full max-w-7xl space-y-4 px-3.5 py-4 sm:space-y-6 sm:px-6 sm:py-8 md:p-8">
+      <PageHeader
+        backHref="/dashboard"
+        backLabel={t("Back to dashboard")}
+        eyebrow={t("Compliance review")}
+        title={t("Invoices")}
+        subtitle={t(
+          "Review extracted invoices and deterministic compliance flags for {org}.",
+          { org: currentOrg.org_name },
+        )}
+        orgName={currentOrg.org_name}
+      />
 
       {error && (
         <ErrorBanner
@@ -203,16 +200,21 @@ export default function InvoicesPage() {
         />
       )}
 
-      <div className="flex flex-wrap gap-2" aria-label={t("Filter invoices by status")}>
+      <div
+        className="flex gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:gap-2 sm:pb-0"
+        aria-label={t("Filter invoices by status")}
+      >
         {statusTabs.map((tab) => (
           <Button
             key={tab.value}
             type="button"
             size="sm"
             variant={statusFilter === tab.value ? "primary" : "secondary"}
-            disabled={loading || statusFilter === tab.value}
+            disabled={loading}
             aria-pressed={statusFilter === tab.value}
+            className="min-h-8 shrink-0 whitespace-nowrap px-3 py-1 text-xs sm:min-h-10 sm:text-sm"
             onClick={() => {
+              if (statusFilter === tab.value) return;
               setError(null);
               setLoading(true);
               setStatusFilter(tab.value);
@@ -309,7 +311,7 @@ export default function InvoicesPage() {
                         {t(statusLabel(invoice.status))}
                       </span>
                     </div>
-                    <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
+                    <dl className="mt-3 grid grid-cols-2 gap-2.5 text-xs sm:text-sm">
                       <div>
                         <dt className="text-xs text-gray-500">GSTIN</dt>
                         <dd className="mt-1 break-all text-gray-800">

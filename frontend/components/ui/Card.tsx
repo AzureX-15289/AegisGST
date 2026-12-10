@@ -20,7 +20,7 @@ export function Card({
   return (
     <section
       className={[
-        "rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition-colors duration-200 dark:border-white/[0.08] dark:bg-[#0D1322] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)]",
+        "rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-colors duration-200 sm:p-5 dark:border-white/[0.08] dark:bg-[#0D1322] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)]",
         className,
       ]
         .filter(Boolean)
@@ -36,10 +36,10 @@ export function Card({
             )}
             <div className="min-w-0">
               {title && (
-                <h2 className="text-lg font-semibold text-gray-900">{title}</h2>
+                <h2 className="text-base font-semibold text-gray-900 sm:text-lg">{title}</h2>
               )}
               {subtitle && (
-                <div className="mt-1 text-sm text-gray-600">{subtitle}</div>
+                <div className="mt-1 text-xs text-gray-600 sm:text-sm">{subtitle}</div>
               )}
             </div>
           </div>

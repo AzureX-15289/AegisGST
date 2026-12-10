@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader } from "@/components/ui/PageHeader";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
@@ -61,6 +62,7 @@ export default function NoticesPage() {
   const [reloadToken, setReloadToken] = useState(0);
   const [loadedOrgId, setLoadedOrgId] = useState<string | null>(null);
   const uploadForm = useRef<HTMLFormElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
 
   const canManageNotices =
     currentOrg?.role === "owner" || currentOrg?.role === "accountant";
@@ -130,7 +132,7 @@ export default function NoticesPage() {
     }
     if (!selectedFile) {
       setErrorKind("action");
-      setError("Choose a PDF, JPEG, or PNG notice to continue.");
+      setError("Choose a PDF or image notice to continue.");
       return;
     }
     if (selectedFile.size > MAX_NOTICE_SIZE) {
@@ -238,12 +240,15 @@ export default function NoticesPage() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-6xl space-y-6 p-6 py-10 md:p-8">
-      <header>
-        <p className="text-sm font-medium text-blue-700">{currentOrg.org_name}</p>
-        <h1 className="mt-1 text-2xl font-bold text-gray-950">{t("noticeTitle")}</h1>
-        <p className="mt-1 text-sm text-gray-600">{t("noticeDescription")}</p>
-      </header>
+    <main className="mx-auto w-full min-w-0 max-w-4xl space-y-4 p-4 py-6 sm:space-y-6 sm:p-6 md:p-8">
+      <PageHeader
+        backHref="/dashboard"
+        backLabel={tr("Back to dashboard")}
+        eyebrow={tr("GST notices")}
+        title={t("noticeTitle")}
+        subtitle={t("noticeDescription")}
+        orgName={currentOrg.org_name}
+      />
 
       {error && (
         <ErrorBanner
@@ -271,16 +276,67 @@ export default function NoticesPage() {
             <Input
               type="file"
               label={t("noticeFile")}
-              accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+              hint={tr("PDF, photo, or image up to 20 MB.")}
+              accept="image/*,.pdf,application/pdf"
               disabled={uploading}
               onChange={(event) => {
                 setSelectedFile(event.target.files?.[0] ?? null);
                 setError(null);
               }}
             />
-            <Button type="submit" loading={uploading}>
-              {t("triageNotice")}
-            </Button>
+
+            <input
+              ref={cameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              disabled={uploading}
+              onChange={(event) => {
+                setSelectedFile(event.target.files?.[0] ?? null);
+                setError(null);
+              }}
+              className="hidden"
+            />
+
+            {selectedFile && (
+              <p className="truncate rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-800 dark:bg-indigo-400/10 dark:text-indigo-200">
+                {tr("Selected")}: {selectedFile.name}
+              </p>
+            )}
+
+            <div className="flex flex-col gap-2.5 sm:flex-row">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={uploading}
+                onClick={() => cameraInputRef.current?.click()}
+                className="w-full sm:w-auto"
+              >
+                <span className="inline-flex items-center justify-center gap-2">
+                  <svg
+                    className="h-4 w-4 shrink-0"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z" />
+                    <circle cx="12" cy="13" r="3" />
+                  </svg>
+                  <span>{tr("Take photo")}</span>
+                </span>
+              </Button>
+              <Button
+                type="submit"
+                loading={uploading}
+                className="w-full sm:w-auto"
+              >
+                {t("triageNotice")}
+              </Button>
+            </div>
           </form>
         </Card>
       )}
@@ -356,7 +412,7 @@ export default function NoticesPage() {
                   </div>
                 </dl>
 
-                <p className="mt-4 rounded-lg bg-blue-50 p-4 text-sm leading-6 text-blue-950">
+                <p className="mt-4 rounded-lg bg-blue-50 p-3 text-xs leading-5 text-blue-950 sm:p-4 sm:text-sm sm:leading-6">
                   {notice.plain_explanation}
                 </p>
 

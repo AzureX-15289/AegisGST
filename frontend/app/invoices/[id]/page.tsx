@@ -1,5 +1,5 @@
 "use client";
-
+import { PageHeader } from "@/components/ui/PageHeader";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
@@ -350,30 +350,17 @@ export default function InvoiceDetailPage() {
 
   return (
     <main className="mx-auto w-full max-w-7xl space-y-6 p-6 py-10 md:p-8">
-      <header>
-        <Link
-          href="/invoices"
-          className="text-sm font-medium text-blue-700 underline"
-        >
-          {t("Back to invoices")}
-        </Link>
-        <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-950">{t("Invoice review")}</h1>
-            <p className="mt-1 text-sm text-gray-600">
-              {invoice?.extracted.invoice_no || invoice?.id}
-              {currentOrg ? ` · ${currentOrg.org_name}` : ""}
-            </p>
-          </div>
-          {invoice && (
-            <span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-medium capitalize text-gray-700">
-              {invoice.status === "confirmed"
-                ? t("Extraction confirmed")
-                : t(invoice.status.replaceAll("_", " "))}
-            </span>
-          )}
-        </div>
-      </header>
+     <PageHeader
+        backHref="/dashboard"
+        backLabel={t("Back to dashboard")}
+        eyebrow={t("Compliance review")}
+        title={t("Invoices")}
+        subtitle={t(
+          "Review extracted invoices and deterministic compliance flags for {org}.",
+          { org: currentOrg.org_name },
+        )}
+        orgName={currentOrg.org_name}
+      />
 
       {error && (
         <ErrorBanner

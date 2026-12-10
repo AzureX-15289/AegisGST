@@ -2,11 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "@/lib/authContext";
 import { useTheme } from "@/lib/themeContext";
-import { isLocale, LOCALE_LABELS } from "@/lib/i18n";
-import { useT } from "@/lib/i18n";
+import { isLocale, LOCALE_LABELS, useT } from "@/lib/i18n";
 
 const glossaryTerms = ["GST", "ITC", "GSTIN", "GSTR-2B"] as const;
 
@@ -16,11 +15,13 @@ interface NavigationItem {
   icon: ReactNode;
 }
 
+type OpenMenu = "language" | "glossary" | "mobileNav" | null;
+
 const iconClass = "h-5 w-5 shrink-0";
 
 function ShieldMark() {
   return (
-    <svg viewBox="0 0 40 44" className="h-9 w-8" aria-hidden="true">
+    <svg viewBox="0 0 40 44" className="h-8 w-7 shrink-0" aria-hidden="true">
       <path
         d="M20 2 36 8v12c0 10-6.7 17.4-16 22C10.7 37.4 4 30 4 20V8l16-6Z"
         fill="currentColor"
@@ -51,14 +52,16 @@ function Icon({
     | "sun"
     | "moon"
     | "settings"
-    | "globe";
+    | "globe"
+    | "book"
+    | "chevronDown"
+    | "menu"
+    | "close";
   className?: string;
 }) {
   const paths: Record<typeof name, ReactNode> = {
     grid: <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />,
-    receipt: (
-      <path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Zm3 5h6m-6 4h6" />
-    ),
+    receipt: <path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Zm3 5h6m-6 4h6" />,
     plus: <path d="M12 5v14m-7-7h14" />,
     bell: (
       <path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12h4" />
@@ -82,6 +85,12 @@ function Icon({
         <path d="M3 12h18M12 3a15 15 0 0 1 0 18m0-18a15 15 0 0 0 0 18" />
       </>
     ),
+    book: (
+      <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+    ),
+    chevronDown: <path d="m6 9 6 6 6-6" />,
+    menu: <path d="M4 6h16M4 12h16M4 18h16" />,
+    close: <path d="M6 18 18 6M6 6l12 12" />,
   };
 
   return (
@@ -100,12 +109,49 @@ function Icon({
   );
 }
 
+const iconBtnClass =
+  "flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950 dark:text-slate-400 dark:hover:bg-white/[0.06] dark:hover:text-white";
+
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { user, currentOrg, locale, setLocale, glossary } = useAuth();
   const t = useT();
   const { theme, toggleTheme } = useTheme();
+  const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
+  const menusRef = useRef<HTMLDivElement>(null);
   const isCa = user?.account_type === "ca";
+
+  useEffect(() => {
+    setOpenMenu(null);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!openMenu) return;
+
+    function handlePointerDown(event: PointerEvent) {
+      if (
+        menusRef.current &&
+        event.target instanceof Node &&
+        !menusRef.current.contains(event.target)
+      ) {
+        setOpenMenu(null);
+      }
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpenMenu(null);
+      }
+    }
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [openMenu]);
+
   const clientLinks: NavigationItem[] = [
     { href: "/dashboard", label: t("navDashboard"), icon: <Icon name="grid" /> },
     { href: "/upload", label: t("Snap Bill"), icon: <Icon name="plus" /> },
@@ -113,6 +159,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     { href: "/notices", label: t("navNotices"), icon: <Icon name="bell" /> },
     { href: "/pack", label: t("navAuditPack"), icon: <Icon name="receipt" /> },
   ];
+
   const links: NavigationItem[] = isCa
     ? [
         {
@@ -122,25 +169,28 @@ export function AppShell({ children }: { children: ReactNode }) {
         },
       ]
     : clientLinks;
+
   const isActive = (href: string) =>
     pathname === href || pathname.startsWith(`${href}/`);
   const initials = user?.email.slice(0, 1).toUpperCase() ?? "A";
 
   return (
-    <div className="min-h-screen">
-      <header className="sticky top-0 z-30 border-b border-slate-200/70 bg-white/80 backdrop-blur-xl dark:border-white/[0.07] dark:bg-[#060911]/80">
-        <div className="mx-auto flex min-h-16 w-full max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-          <div className="flex min-w-0 items-center gap-8">
+    <div className="min-h-screen overflow-x-clip">
+      <header className="sticky top-0 z-30 border-b border-slate-200/70 bg-white/85 backdrop-blur-xl print:hidden dark:border-white/[0.07] dark:bg-[#060911]/85">
+        <div className="mx-auto flex h-14 w-full max-w-[1440px] items-center justify-between gap-2 px-3 sm:h-16 sm:gap-4 sm:px-6 lg:px-8">
+          {/* Left: Brand + Primary Navigation */}
+          <div className="flex shrink-0 items-center gap-6">
             <Link
               href={user ? (isCa ? "/accountant" : "/dashboard") : "/"}
-              className="flex shrink-0 items-center gap-2.5"
+              className="flex shrink-0 items-center gap-2"
               aria-label={t("AegisGST home")}
             >
               <ShieldMark />
-              <span className="text-lg font-bold tracking-tight text-slate-950 dark:text-white">
+              <span className="whitespace-nowrap text-base font-bold tracking-tight text-slate-950 dark:text-white sm:text-lg">
                 Aegis<span className="text-indigo-600 dark:text-indigo-300">GST</span>
               </span>
             </Link>
+
             {user && (
               <nav
                 aria-label={t("Main navigation")}
@@ -151,7 +201,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     key={link.href}
                     href={link.href}
                     className={[
-                      "rounded-xl px-3 py-2 text-sm font-medium transition-colors",
+                      "whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
                       isActive(link.href)
                         ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-400/10 dark:text-indigo-200"
                         : "text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-400 dark:hover:bg-white/[0.06] dark:hover:text-white",
@@ -164,134 +214,289 @@ export function AppShell({ children }: { children: ReactNode }) {
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-2.5">
+          {/* Right: Compact Utility Controls */}
+          <div ref={menusRef} className="flex shrink-0 items-center gap-1 sm:gap-1.5">
             {user ? (
-              <span className="hidden max-w-40 truncate rounded-full border border-slate-200 bg-white/70 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-300 xl:inline-flex">
-                {isCa ? user.ca_code ?? t("CA workspace") : currentOrg?.org_name ?? t("Workspace")}
+              <span className="hidden max-w-36 truncate rounded-md bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600 dark:bg-white/[0.06] dark:text-slate-300 xl:inline-block">
+                {isCa
+                  ? user.ca_code ?? t("CA workspace")
+                  : currentOrg?.org_name ?? t("Workspace")}
               </span>
             ) : (
               <Link
                 href="/ca/login"
-                className="hidden rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-indigo-300 dark:border-slate-600/60 dark:bg-slate-800/90 dark:text-slate-200 sm:inline-flex"
+                className="hidden whitespace-nowrap rounded-full border border-indigo-200 bg-indigo-50/80 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-100 dark:border-indigo-400/25 dark:bg-indigo-500/10 dark:text-indigo-200 dark:hover:bg-indigo-500/20 sm:inline-flex sm:items-center sm:gap-1.5"
               >
+                <span className="h-1.5 w-1.5 rounded-full bg-indigo-500 dark:bg-indigo-300" />
                 {t("CA portal")}
               </Link>
             )}
 
-            <div className="flex min-h-10 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 p-1 text-xs font-bold text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-200">
-              <Icon name="globe" className="ml-1 h-4 w-4" />
+            {/* Desktop Language & Glossary */}
+            <div className="relative hidden md:block">
               <button
                 type="button"
-                onClick={() => setLocale("en")}
-                aria-pressed={locale === "en"}
-                className={`rounded-full px-2.5 py-1.5 transition ${locale === "en" ? "bg-emerald-600 text-white shadow-sm" : "hover:bg-emerald-500/10"}`}
+                aria-label={t("Choose language")}
+                aria-haspopup="menu"
+                aria-expanded={openMenu === "language"}
+                onClick={() =>
+                  setOpenMenu((current) =>
+                    current === "language" ? null : "language",
+                  )
+                }
+                className={[
+                  "flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold uppercase transition-colors",
+                  openMenu === "language"
+                    ? "bg-slate-100 text-slate-950 dark:bg-white/[0.08] dark:text-white"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/[0.06]",
+                ].join(" ")}
               >
-                EN
+                <Icon name="globe" className="h-4 w-4" />
+                <span>{locale}</span>
+                <Icon name="chevronDown" className="h-3.5 w-3.5 opacity-60" />
               </button>
-              <button
-                type="button"
-                onClick={() => setLocale("hi")}
-                aria-pressed={locale === "hi"}
-                className={`rounded-full px-2.5 py-1.5 transition ${locale === "hi" ? "bg-emerald-600 text-white shadow-sm" : "hover:bg-emerald-500/10"}`}
-              >
-                हिन्दी
-              </button>
-            </div>
-            <details className="relative">
-              <summary className="flex min-h-10 cursor-pointer list-none items-center rounded-xl border border-emerald-500/25 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 shadow-sm transition hover:border-emerald-500/50 dark:bg-emerald-500/10 dark:text-emerald-200">
-                {t("More")}
-              </summary>
-              <label className="absolute right-0 z-40 mt-2 w-48 rounded-xl border border-slate-200 bg-white p-3 shadow-xl dark:border-white/10 dark:bg-[#0D1322]">
-                <span className="mb-1.5 block text-xs font-semibold text-slate-500">
-                  {t("Language")}
-                </span>
-                <select
-                  aria-label={t("Choose language")}
-                  value={locale}
-                  onChange={(event) => {
-                    if (isLocale(event.target.value)) setLocale(event.target.value);
-                  }}
-                  className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-800 dark:border-white/10 dark:bg-[#141C2F] dark:text-slate-100"
+
+              {openMenu === "language" && (
+                <div
+                  role="menu"
+                  className="absolute right-0 z-40 mt-2 w-44 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-white/10 dark:bg-[#0D1322]"
                 >
                   {Object.entries(LOCALE_LABELS).map(([code, label]) => (
-                    <option key={code} value={code}>
-                      {label}
-                    </option>
+                    <button
+                      key={code}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={locale === code}
+                      onClick={() => {
+                        if (isLocale(code)) setLocale(code);
+                        setOpenMenu(null);
+                      }}
+                      className={[
+                        "flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition-colors",
+                        locale === code
+                          ? "bg-indigo-50 font-semibold text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-200"
+                          : "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/[0.06]",
+                      ].join(" ")}
+                    >
+                      <span>{label}</span>
+                      <span className="text-[11px] uppercase opacity-60">
+                        {code}
+                      </span>
+                    </button>
                   ))}
-                </select>
-              </label>
-            </details>
-            <details className="relative hidden xl:block">
-              <summary className="flex min-h-10 cursor-pointer list-none items-center rounded-xl px-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-indigo-400/10">
-                {t("glossary")}
-              </summary>
-              <dl className="absolute right-0 z-40 mt-2 w-80 max-w-[calc(100vw-2rem)] space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xl dark:border-white/10 dark:bg-[#0D1322]">
-                {glossaryTerms.map((term) => (
-                  <div key={term}>
-                    <dt className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      {term}
-                    </dt>
-                    <dd className="mt-0.5 text-xs leading-5 text-slate-600 dark:text-slate-400">
-                      {glossary[term]}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </details>
+                </div>
+              )}
+            </div>
 
+            <div className="relative hidden lg:block">
+              <button
+                type="button"
+                aria-label={t("glossary")}
+                title={t("glossary")}
+                aria-haspopup="dialog"
+                aria-expanded={openMenu === "glossary"}
+                onClick={() =>
+                  setOpenMenu((current) =>
+                    current === "glossary" ? null : "glossary",
+                  )
+                }
+                className={[
+                  iconBtnClass,
+                  openMenu === "glossary" &&
+                    "bg-slate-100 text-slate-950 dark:bg-white/[0.08] dark:text-white",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+              >
+                <Icon name="book" className="h-4 w-4" />
+              </button>
+
+              {openMenu === "glossary" && (
+                <dl className="absolute right-0 z-40 mt-2 w-80 max-w-[calc(100vw-2rem)] space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xl dark:border-white/10 dark:bg-[#0D1322]">
+                  {glossaryTerms.map((term) => (
+                    <div key={term}>
+                      <dt className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        {term}
+                      </dt>
+                      <dd className="mt-0.5 text-xs leading-5 text-slate-600 dark:text-slate-400">
+                        {glossary[term]}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+            </div>
+
+            {/* Theme toggle */}
             <button
               type="button"
-              onClick={toggleTheme}
-              className={`flex min-h-10 items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold shadow-sm transition-all hover:scale-105 ${theme === "dark" ? "border-indigo-400/30 bg-indigo-950/80 text-indigo-300 shadow-indigo-950/30" : "border-amber-300/80 bg-amber-50 text-amber-700 shadow-amber-200/50"}`}
+              onClick={() => {
+                setOpenMenu(null);
+                toggleTheme();
+              }}
+              className={iconBtnClass}
               aria-label={t("Switch to {theme} theme", {
                 theme: t(theme === "dark" ? "Light" : "Dark"),
               })}
               title={t(theme === "dark" ? "Light" : "Dark")}
             >
               <Icon name={theme === "dark" ? "sun" : "moon"} className="h-4 w-4" />
-              {t(theme === "dark" ? "Dark" : "Light")}
             </button>
 
-            <span className="hidden h-8 w-px bg-slate-200 dark:bg-white/10 sm:block" />
             {user ? (
               <>
-                <Link
-                  href="/account"
-                  className="flex min-h-10 items-center gap-2 rounded-xl border border-indigo-500/35 bg-indigo-600/10 px-2.5 text-sm font-semibold text-indigo-800 shadow-sm transition hover:border-indigo-500/60 dark:bg-indigo-500/20 dark:text-indigo-200"
-                >
-                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-indigo-100 text-xs font-bold text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-200">
-                    {initials}
-                  </span>
-                  <span>{t("Account")}</span>
-                </Link>
+                <span className="mx-1 hidden h-5 w-px bg-slate-200 dark:bg-white/10 md:block" />
                 {!isCa && (
                   <Link
                     href="/settings"
-                    className="flex min-h-10 items-center gap-2 rounded-xl border border-slate-300/80 bg-slate-100 px-3 py-1.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-400 dark:border-slate-600/60 dark:bg-slate-800/90 dark:text-slate-200"
+                    aria-label={t("Settings")}
+                    title={t("Settings")}
+                    className={`${iconBtnClass} hidden md:flex`}
                   >
-                    <Icon name="settings" className="h-5 w-5" />
-                    <span>{t("Settings")}</span>
+                    <Icon name="settings" className="h-4 w-4" />
                   </Link>
                 )}
+                <Link
+                  href="/account"
+                  className="flex h-9 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2 text-sm font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 sm:px-2.5 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-200 dark:hover:bg-white/[0.08]"
+                >
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-indigo-600 text-xs font-bold text-white">
+                    {initials}
+                  </span>
+                  <span className="hidden sm:inline">{t("Account")}</span>
+                </Link>
               </>
             ) : (
-              <div className="hidden items-center gap-2 sm:flex">
+              <div className="hidden items-center gap-2 md:flex">
                 <Link
                   href="/login"
-                  className="rounded-xl px-3 py-2 text-sm font-semibold text-slate-600 hover:text-indigo-600 dark:text-slate-300"
+                  className="whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-semibold text-slate-600 hover:text-indigo-600 dark:text-slate-300"
                 >
                   {t("Sign in")}
                 </Link>
                 <Link
                   href="/signup"
-                  className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-indigo-500/25 transition hover:bg-indigo-700"
+                  className="whitespace-nowrap rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700"
                 >
                   {t("Get started")}
                 </Link>
               </div>
             )}
+
+            {/* Mobile menu button */}
+            <button
+              type="button"
+              aria-label={openMenu === "mobileNav" ? "Close menu" : "Open menu"}
+              aria-expanded={openMenu === "mobileNav"}
+              onClick={() =>
+                setOpenMenu((current) =>
+                  current === "mobileNav" ? null : "mobileNav",
+                )
+              }
+              className={`${iconBtnClass} md:hidden`}
+            >
+              <Icon
+                name={openMenu === "mobileNav" ? "close" : "menu"}
+                className="h-5 w-5"
+              />
+            </button>
           </div>
         </div>
+
+        {/* Mobile menu drawer */}
+        {openMenu === "mobileNav" && (
+          <>
+            <div
+              aria-hidden="true"
+              onClick={() => setOpenMenu(null)}
+              className="fixed inset-0 top-14 z-30 bg-slate-950/30 backdrop-blur-[1px] md:hidden"
+            />
+            <div className="fixed inset-x-3 top-16 z-40 max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-3 shadow-2xl md:hidden dark:border-white/10 dark:bg-[#0D1322]">
+              {user ? (
+                <nav aria-label={t("Main navigation")} className="grid gap-1">
+                  {links.map((link) => (
+                    <Link
+                      key={link.href}
+                      href={link.href}
+                      onClick={() => setOpenMenu(null)}
+                      className={[
+                        "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+                        isActive(link.href)
+                          ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-400/10 dark:text-indigo-200"
+                          : "text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/[0.06]",
+                      ].join(" ")}
+                    >
+                      {link.icon}
+                      <span>{link.label}</span>
+                    </Link>
+                  ))}
+                  {!isCa && (
+                    <Link
+                      href="/settings"
+                      onClick={() => setOpenMenu(null)}
+                      className={[
+                        "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+                        isActive("/settings")
+                          ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-400/10 dark:text-indigo-200"
+                          : "text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/[0.06]",
+                      ].join(" ")}
+                    >
+                      <Icon name="settings" />
+                      <span>{t("Settings")}</span>
+                    </Link>
+                  )}
+                </nav>
+              ) : (
+                <div className="grid gap-2">
+                  <Link
+                    href="/login"
+                    onClick={() => setOpenMenu(null)}
+                    className="rounded-lg border border-slate-200 px-3 py-2 text-center text-sm font-semibold text-slate-700 dark:border-white/10 dark:text-slate-200"
+                  >
+                    {t("Sign in")}
+                  </Link>
+                  <Link
+                    href="/signup"
+                    onClick={() => setOpenMenu(null)}
+                    className="rounded-lg bg-indigo-600 px-3 py-2 text-center text-sm font-semibold text-white"
+                  >
+                    {t("Get started")}
+                  </Link>
+                  <Link
+                    href="/ca/login"
+                    onClick={() => setOpenMenu(null)}
+                    className="rounded-lg px-3 py-1.5 text-center text-xs font-medium text-slate-500 dark:text-slate-400"
+                  >
+                    {t("CA portal")}
+                  </Link>
+                </div>
+              )}
+
+              <div className="mt-3 border-t border-slate-100 pt-3 dark:border-white/[0.07]">
+                <label className="flex items-center justify-between gap-3 px-1">
+                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    {t("Language")}
+                  </span>
+                  <select
+                    aria-label={t("Choose language")}
+                    value={locale}
+                    onChange={(event) => {
+                      if (isLocale(event.target.value)) setLocale(event.target.value);
+                      setOpenMenu(null);
+                    }}
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:border-white/10 dark:bg-[#141C2F] dark:text-slate-100"
+                  >
+                    {Object.entries(LOCALE_LABELS).map(([code, label]) => (
+                      <option key={code} value={code}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </div>
+          </>
+        )}
       </header>
 
       <div className={user && !isCa ? "pb-24 md:pb-0" : undefined}>{children}</div>
@@ -299,7 +504,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {user && !isCa && (
         <nav
           aria-label={t("Mobile navigation")}
-          className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/80 bg-white/90 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_30px_rgba(15,23,42,0.08)] backdrop-blur-xl md:hidden dark:border-white/[0.08] dark:bg-[#060911]/90"
+          className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/80 bg-white/90 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_30px_rgba(15,23,42,0.08)] backdrop-blur-xl print:hidden md:hidden dark:border-white/[0.08] dark:bg-[#060911]/90"
         >
           <div className="mx-auto grid max-w-lg grid-cols-5 items-center px-2 py-2">
             <MobileLink

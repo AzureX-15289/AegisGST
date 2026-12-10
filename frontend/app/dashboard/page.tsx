@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader } from "@/components/ui/PageHeader";
 import Link from "next/link";
 import {
   useCallback,
@@ -323,32 +324,32 @@ export default function DashboardPage() {
     currentOrg?.role === "owner" || currentOrg?.role === "accountant";
 
   return (
-    <main className="relative isolate mx-auto w-full max-w-6xl space-y-6 overflow-hidden p-6 py-10 md:p-8">
+    <main className="relative isolate mx-auto w-full max-w-6xl space-y-4 px-3.5 py-4 sm:space-y-6 sm:px-6 sm:py-8 md:p-8">
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -right-36 top-8 -z-10 h-96 w-96 rounded-full bg-indigo-400/10 blur-3xl animate-float-slow"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -left-36 top-[28rem] -z-10 h-80 w-80 rounded-full bg-emerald-400/10 blur-3xl animate-float-slow"
-      />
+        className="pointer-events-none absolute inset-0 -z-10"
+      >
+        <div className="absolute -right-24 -top-24 h-[28rem] w-[28rem] rounded-full bg-indigo-500/[0.03] blur-[120px] dark:bg-indigo-500/[0.07]" />
+        <div className="absolute -left-24 top-[28rem] h-[26rem] w-[26rem] rounded-full bg-emerald-400/[0.02] blur-[120px] dark:bg-emerald-400/[0.045]" />
+      </div>
       {error && <ErrorBanner message={t(error)} onDismiss={() => setError(null)} />}
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <p className="text-sm font-medium text-gray-500">{t("AegisGST dashboard")}</p>
-          <h1 className="mt-1 text-2xl font-bold text-gray-950">
-            {t("Welcome back, {email}", { email: user.email })}
-          </h1>
-        </div>
-        <Button
-          type="button"
-          variant="ghost"
-          loading={loggingOut}
-          onClick={handleLogout}
-        >
-          {t("Log out")}
-        </Button>
-      </header>
+      <PageHeader
+        eyebrow={t("AegisGST dashboard")}
+        title={t("Welcome back, {email}", { email: user.email })}
+        orgName={currentOrg?.org_name}
+        actions={
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            loading={loggingOut}
+            onClick={handleLogout}
+            className="min-h-8 px-3 py-1 text-xs"
+          >
+            {t("Log out")}
+          </Button>
+        }
+      />
 
       {currentOrg ? (
         <Card title={t("Current organization")}>
@@ -394,19 +395,19 @@ export default function DashboardPage() {
 
       {currentOrg && (
         <>
-          <section className="overflow-hidden rounded-2xl bg-slate-950 p-6 text-white shadow-sm md:p-8">
-            <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+          <section className="overflow-hidden rounded-2xl bg-slate-950 p-4 text-white shadow-sm sm:p-6 md:p-8">
+            <div className="flex flex-col justify-between gap-4 sm:gap-6 lg:flex-row lg:items-center">
               <div>
-                <p className="inline-flex items-center gap-2 text-sm font-semibold tracking-wide text-emerald-300">
-                  <span className="status-beacon inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400 text-emerald-400" />
+                <p className="inline-flex items-center gap-2 text-xs font-semibold tracking-wide text-emerald-300 sm:text-sm">
+                  <span className="status-beacon inline-flex h-2 w-2 rounded-full bg-emerald-400 text-emerald-400 sm:h-2.5 sm:w-2.5" />
                   {t("Leak Ledger™ Live Monitor")}
                 </p>
                 {ledgerLoading ? (
-                  <div className="mt-4">
+                  <div className="mt-3">
                     <LoadingSpinner label={t("Calculating your risk...")} />
                   </div>
                 ) : ledger ? (
-                  <h2 className="mt-3 text-2xl font-bold leading-tight md:text-3xl">
+                  <h2 className="mt-2 text-lg font-bold leading-snug sm:mt-3 sm:text-2xl md:text-3xl">
                     <span className="sr-only">{t("Total Financial Exposure")}: </span>
                     <AnimatedNumber
                       value={Number.parseFloat(ledger.total_at_risk)}
@@ -418,11 +419,11 @@ export default function DashboardPage() {
                     {t("active issues")}
                   </h2>
                 ) : (
-                  <h2 className="mt-3 text-2xl font-bold leading-tight md:text-3xl">
+                  <h2 className="mt-2.5 text-xl font-bold leading-tight sm:mt-3 sm:text-2xl md:text-3xl">
                     {t("Your compliance exposure")}
                   </h2>
                 )}
-                <p className="mt-2 max-w-xl text-sm text-slate-300">
+                <p className="mt-1.5 max-w-xl text-xs text-slate-300 sm:mt-2 sm:text-sm">
                   {t("Prioritized compliance findings and supplier signals for {org}.", {
                     org: currentOrg.org_name,
                   })}
@@ -495,9 +496,21 @@ export default function DashboardPage() {
             actions={
               <Link
                 href="/invoices"
-                className="text-sm font-medium text-blue-700 underline"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-indigo-300 hover:text-indigo-600 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-200 dark:hover:border-indigo-400/40 dark:hover:text-indigo-300"
               >
                 {t("View invoices")}
+                <svg
+                  className="h-3.5 w-3.5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
               </Link>
             }
           >
@@ -569,12 +582,32 @@ export default function DashboardPage() {
                             : ""}
                         </p>
                       </div>
-                      <div className="flex shrink-0 flex-row items-center justify-between gap-3 md:flex-col md:items-end">
-                        <p className="text-lg font-bold tabular-nums text-gray-950">
-                          {formatRupees(item.amount_at_risk, locale)}
-                        </p>
+                      <div className="flex shrink-0 flex-col gap-2.5 border-t border-slate-100 pt-3 md:items-end md:border-t-0 md:pt-0 dark:border-white/[0.06]">
+                        <div className="flex items-center justify-between gap-3 md:flex-col md:items-end md:gap-2">
+                          <p className="text-base font-bold tabular-nums text-gray-950 sm:text-lg">
+                            {formatRupees(item.amount_at_risk, locale)}
+                          </p>
+                          <Link
+                            href={`/invoices/${encodeURIComponent(item.invoice_id)}`}
+                            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 md:order-last dark:bg-indigo-400/15 dark:text-indigo-200 dark:hover:bg-indigo-400/25"
+                          >
+                            {t("Review & Fix")}
+                            <svg
+                              className="h-3.5 w-3.5"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="m9 18 6-6-6-6" />
+                            </svg>
+                          </Link>
+                        </div>
                         <span
-                          className={`rounded-full px-2.5 py-1 text-xs font-semibold ${trustScoreClasses(item.supplier_trust_score)}`}
+                          className={`w-fit whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${trustScoreClasses(item.supplier_trust_score)}`}
                           aria-label={
                             item.supplier_trust_score === null
                               ? t("Supplier trust score not available")
@@ -588,12 +621,6 @@ export default function DashboardPage() {
                             ? t("Not rated")
                             : `${item.supplier_trust_score} / 100`}
                         </span>
-                        <Link
-                          href={`/invoices/${encodeURIComponent(item.invoice_id)}`}
-                          className="text-sm font-semibold text-blue-700 underline decoration-blue-300 underline-offset-2 hover:text-blue-900"
-                        >
-                          {t("Review & Fix")}
-                        </Link>
                       </div>
                     </div>
                   </li>

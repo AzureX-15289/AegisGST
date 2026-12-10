@@ -23,7 +23,43 @@ router = APIRouter(
 
 MAX_UPLOAD_SIZE = 10 * 1024 * 1024
 MAX_IMAGE_DIMENSION = 1920
-ALLOWED_MIME_TYPES = {"image/jpeg", "image/jpg", "image/png"}
+COMPRESSIBLE_IMAGE_TYPES = {"image/jpeg", "image/jpg", "image/png", "image/webp", "image/bmp", "image/tiff", "image/gif"}
+DIRECT_PASSTHROUGH_TYPES = {"application/pdf", "image/heic", "image/heif", "image/avif", "text/plain", "text/csv"}
+ALLOWED_MIME_TYPES = COMPRESSIBLE_IMAGE_TYPES | DIRECT_PASSTHROUGH_TYPES
+
+EXTENSION_MIME_MAP = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".heic": "image/heic",
+    ".heif": "image/heif",
+    ".heics": "image/heic",
+    ".heifs": "image/heif",
+    ".avif": "image/avif",
+    ".gif": "image/gif",
+    ".bmp": "image/bmp",
+    ".tif": "image/tiff",
+    ".tiff": "image/tiff",
+    ".pdf": "application/pdf",
+    ".csv": "text/csv",
+    ".txt": "text/plain",
+}
+
+
+def resolve_upload_mime_type(file: UploadFile) -> str:
+    raw_type = (file.content_type or "").split(";", maxsplit=1)[0].strip().lower()
+    if raw_type == "image/heic-sequence":
+        return "image/heic"
+    if raw_type == "image/heif-sequence":
+        return "image/heif"
+    if raw_type and raw_type != "application/octet-stream":
+        return raw_type
+    filename = (file.filename or "").lower()
+    for ext, mime in EXTENSION_MIME_MAP.items():
+        if filename.endswith(ext):
+            return mime
+    return raw_type
 
 
 def _compress_image(image_bytes: bytes) -> bytes:
@@ -34,7 +70,7 @@ def _compress_image(image_bytes: bytes) -> bytes:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(io.BytesIO(image_bytes)) as source:
-                if source.format not in {"JPEG", "PNG"}:
+                if source.format not in {"JPEG", "PNG", "WEBP", "BMP", "TIFF", "GIF"}:
                     raise ValueError("unsupported image format")
                 source.verify()
 
@@ -103,20 +139,34 @@ def upload_document(
 ):
     require_role(org_id, ["owner", "accountant"])(user=user, db=db)
 
-    content_type = (file.content_type or "").split(";", maxsplit=1)[0].strip().lower()
+    content_type = resolve_upload_mime_type(file)
     if content_type not in ALLOWED_MIME_TYPES:
-        raise HTTPException(400, "file must be a JPEG or PNG image")
+        raise HTTPException(
+            400,
+            "Unsupported file type. Upload a PDF, image (JPEG, PNG, WebP, HEIC), or CSV/text file.",
+        )
 
     source_data = file.file.read(MAX_UPLOAD_SIZE + 1)
     if len(source_data) > MAX_UPLOAD_SIZE:
         raise HTTPException(400, "file must be 10MB or smaller")
+    if not source_data:
+        raise HTTPException(400, "file is empty")
 
     source_size = len(source_data)
-    try:
-        data = _compress_image(source_data)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    mime_type = "image/jpeg"
+    if content_type == "application/pdf":
+        if not source_data.startswith(b"%PDF-"):
+            raise HTTPException(400, "The uploaded PDF is invalid.")
+        data = source_data
+        mime_type = "application/pdf"
+    elif content_type in DIRECT_PASSTHROUGH_TYPES:
+        data = source_data
+        mime_type = content_type
+    else:
+        try:
+            data = _compress_image(source_data)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        mime_type = "image/jpeg"
 
     sha256 = hashlib.sha256(data).hexdigest()
 
