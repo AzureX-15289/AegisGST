@@ -399,7 +399,7 @@ export default function InvoicesPage() {
                           {formatRupees(invoice.total_amount_at_risk, locale)}
                         </dd>
                       </div>
-</dl>
+                  </dl>
                   </>
                 );
                 return (
@@ -429,48 +429,48 @@ export default function InvoicesPage() {
       </Card>
 
       <Modal
-        open={Boolean(missingPromptInvoice)}
-        onClose={() => setMissingPromptInvoice(null)}
-        title={t("Missing GST or compliance details")}
-        description={
-          missingPromptInvoice
-            ? t(
-                "Upload a clearer or updated bill for {vendor}, or edit its GSTIN and re-run the compliance check.",
-                {
-                  vendor:
-                    missingPromptInvoice.vendor_name ||
-                    missingPromptInvoice.invoice_no ||
-                    t("this invoice"),
-                },
-              )
-            : undefined
-        }
-      >
-        {missingPromptInvoice && (
-          <div className="flex flex-col gap-2.5 sm:flex-row sm:justify-end">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                const targetId = missingPromptInvoice.id;
-                setMissingPromptInvoice(null);
-                router.push(`/invoices/${targetId}`);
-              }}
-            >
-              {t("Edit & re-check")}
-            </Button>
-            <Button
-              type="button"
-              onClick={() => {
-                setMissingPromptInvoice(null);
-                router.push("/upload");
-              }}
-            >
-              {t("Upload updated bill")}
-            </Button>
-          </div>
+  open={Boolean(missingPromptInvoice)}
+  onClose={() => setMissingPromptInvoice(null)}
+  title={t("Missing GST or compliance details")}
+>
+  {missingPromptInvoice && (
+    <>
+      <p>
+        {t(
+          "Upload a clearer or updated bill for {vendor}, or edit its GSTIN and re-run the compliance check.",
+          {
+            vendor:
+              missingPromptInvoice.vendor_name ||
+              missingPromptInvoice.invoice_no ||
+              t("this invoice"),
+          },
         )}
-      </Modal>
+      </p>
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:justify-end">
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={() => {
+            const targetId = missingPromptInvoice.id;
+            setMissingPromptInvoice(null);
+            router.push(`/invoices/${targetId}`);
+          }}
+        >
+          {t("Edit & re-check")}
+        </Button>
+        <Button
+          type="button"
+          onClick={() => {
+            setMissingPromptInvoice(null);
+            router.push("/upload");
+          }}
+        >
+          {t("Upload updated bill")}
+        </Button>
+      </div>
+    </>
+  )}
+</Modal>
     </main>
   );
 }
