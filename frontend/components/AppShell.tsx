@@ -176,7 +176,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen overflow-x-clip">
-      <header className="sticky top-0 z-30 border-b border-slate-200/70 bg-white/85 backdrop-blur-xl print:hidden dark:border-white/[0.07] dark:bg-[#060911]/85">
+     <header
+        ref={menusRef}
+        className="sticky top-0 z-30 border-b border-slate-200/70 bg-white/85 backdrop-blur-xl print:hidden dark:border-white/[0.07] dark:bg-[#060911]/85"
+      >
         <div className="mx-auto flex h-14 w-full max-w-[1440px] items-center justify-between gap-2 px-3 sm:h-16 sm:gap-4 sm:px-6 lg:px-8">
           {/* Left: Brand + Primary Navigation */}
           <div className="flex shrink-0 items-center gap-6">
@@ -215,7 +218,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
 
           {/* Right: Compact Utility Controls */}
-          <div ref={menusRef} className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
             {user ? (
               <span className="hidden max-w-36 truncate rounded-md bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600 dark:bg-white/[0.06] dark:text-slate-300 xl:inline-block">
                 {isCa
