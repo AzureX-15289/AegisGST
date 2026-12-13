@@ -1,7 +1,9 @@
+from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, DeclarativeBase
 import os
 
+load_dotenv()
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
     "postgresql+psycopg://aegisgst:aegisgst_dev@localhost:5432/aegisgst",

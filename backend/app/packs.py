@@ -38,8 +38,32 @@ def _money(value: Decimal) -> str:
 
 
 def _pdf_text(value: object) -> str:
-    normalized = unicodedata.normalize("NFKD", str(value))
+    text = (
+        str(value)
+        .replace("₹", "INR ")
+        .replace("\u2014", "-")
+        .replace("\u2013", "-")
+    )
+    normalized = unicodedata.normalize("NFKD", text)
     return normalized.encode("latin-1", errors="replace").decode("latin-1")
+
+
+def _add_section_heading(pdf: Any, title: str) -> None:
+    pdf.ln(5)
+    pdf.set_font("Helvetica", style="B", size=12)
+    pdf.set_text_color(15, 23, 42)
+    pdf.multi_cell(
+        pdf.epw,
+        7,
+        _pdf_text(title),
+        new_x="LMARGIN",
+        new_y="NEXT",
+    )
+    y = pdf.get_y()
+    pdf.set_draw_color(203, 213, 225)
+    pdf.line(pdf.l_margin, y, pdf.w - pdf.r_margin, y)
+    pdf.ln(3)
+    pdf.set_text_color(30, 41, 59)
 
 
 def _add_pdf_text(pdf: Any, text: object, *, bold: bool = False) -> None:
@@ -66,68 +90,215 @@ def _build_audit_pack_pdf(
 ) -> bytes:
     from fpdf import FPDF
 
-    pdf = FPDF()
-    pdf.set_auto_page_break(auto=True, margin=15)
+    class AuditPackPDF(FPDF):
+        def footer(self) -> None:
+            self.set_y(-13)
+            self.set_draw_color(226, 232, 240)
+            self.line(self.l_margin, self.get_y(), self.w - self.r_margin, self.get_y())
+            self.ln(2)
+            self.set_font("Helvetica", size=8)
+            self.set_text_color(100, 116, 139)
+            self.cell(
+                self.epw * 0.7,
+                4,
+                _pdf_text(f"AegisGST Audit Evidence Pack | {org_name} | Pack {pack_id}"),
+            )
+            self.cell(
+                self.epw * 0.3,
+                4,
+                f"Page {self.page_no()} of {{nb}}",
+                align="R",
+            )
+
+    pdf = AuditPackPDF()
+    pdf.alias_nb_pages()
+    pdf.set_auto_page_break(auto=True, margin=18)
     pdf.add_page()
     pdf.set_title(_pdf_text(f"AegisGST Audit Pack - {org_name}"))
-    pdf.set_font("Helvetica", style="B", size=18)
+
+    pdf.set_font("Helvetica", style="B", size=9)
+    pdf.set_text_color(79, 70, 229)
     pdf.multi_cell(
         pdf.epw,
-        10,
-        "AegisGST Audit Pack",
+        5,
+        "AEGISGST - COMPLIANCE & AUDIT EVIDENCE PACK",
         new_x="LMARGIN",
         new_y="NEXT",
     )
-    _add_pdf_text(pdf, f"Organization: {org_name}")
-    _add_pdf_text(pdf, f"Period: {period_label}")
-    _add_pdf_text(pdf, f"Pack ID: {pack_id}")
-    _add_pdf_text(pdf, f"Open amount at risk: INR {_money(total_at_risk)}")
-    _add_pdf_text(pdf, f"Open compliance flags: {len(flag_rows)}")
+    pdf.set_font("Helvetica", style="B", size=18)
+    pdf.set_text_color(15, 23, 42)
+    pdf.multi_cell(
+        pdf.epw,
+        10,
+        "GST Compliance & Audit Evidence Pack",
+        new_x="LMARGIN",
+        new_y="NEXT",
+    )
+    pdf.set_draw_color(15, 23, 42)
+    pdf.line(pdf.l_margin, pdf.get_y() + 1, pdf.w - pdf.r_margin, pdf.get_y() + 1)
+    pdf.ln(4)
 
-    pdf.ln(3)
-    _add_pdf_text(pdf, "Open compliance flags", bold=True)
+    latest_recon = next(
+        (ev for ev in audit_events if ev.action == "reconciliation.gstr2b"),
+        None,
+    )
+
+    # Shaded Executive Summary Box
+    pdf.set_fill_color(248, 250, 252)
+    pdf.set_draw_color(203, 213, 225)
+    box_top = pdf.get_y()
+    box_height = 30 if latest_recon else 24
+    pdf.rect(pdf.l_margin, box_top, pdf.epw, box_height, style="DF")
+    pdf.set_xy(pdf.l_margin + 4, box_top + 3)
+
+    pdf.set_font("Helvetica", style="B", size=10)
+    pdf.set_text_color(15, 23, 42)
+    pdf.cell(pdf.epw * 0.55, 5, _pdf_text(f"Organization: {org_name}"))
+    pdf.set_font("Helvetica", size=9)
+    pdf.set_text_color(71, 85, 105)
+    pdf.cell(pdf.epw * 0.42, 5, _pdf_text(f"Period: {period_label}"), align="R", new_x="LMARGIN", new_y="NEXT")
+
+    pdf.set_x(pdf.l_margin + 4)
+    pdf.set_font("Helvetica", size=9)
+    pdf.cell(pdf.epw * 0.55, 5, _pdf_text(f"Pack ID: {pack_id}"))
+    pdf.set_font("Helvetica", style="B", size=10)
+    pdf.set_text_color(185, 28, 28)
+    pdf.cell(pdf.epw * 0.42, 5, _pdf_text(f"Total At Risk: INR {_money(total_at_risk)}"), align="R", new_x="LMARGIN", new_y="NEXT")
+
+    pdf.set_x(pdf.l_margin + 4)
+    pdf.set_font("Helvetica", size=9)
+    pdf.set_text_color(51, 65, 85)
+    pdf.cell(pdf.epw * 0.95, 5, _pdf_text(f"Open Compliance Flags: {len(flag_rows)}"), new_x="LMARGIN", new_y="NEXT")
+
+    if latest_recon and isinstance(latest_recon.metadata_json, dict):
+        meta = latest_recon.metadata_json
+        pdf.set_x(pdf.l_margin + 4)
+        pdf.cell(
+            pdf.epw * 0.95,
+            5,
+            _pdf_text(
+                f"Latest GSTR-2B Reconciliation: "
+                f"Matched {meta.get('matched_count', 0)} | "
+                f"Missing {meta.get('missing_count', 0)} | "
+                f"Mismatches {meta.get('mismatch_count', 0)}"
+            ),
+            new_x="LMARGIN",
+            new_y="NEXT",
+        )
+    pdf.set_y(box_top + box_height + 2)
+
+    _add_section_heading(pdf, "1. Open Compliance Flags")
     if not flag_rows:
         _add_pdf_text(pdf, "No open compliance flags.")
-    for flag, invoice, rule in flag_rows:
-        _add_pdf_text(
-            pdf,
-            f"{flag.rule_id} v{flag.rule_version} - {rule.title}",
-            bold=True,
+    for idx, (flag, invoice, rule) in enumerate(flag_rows, start=1):
+        pdf.set_fill_color(248, 250, 252)
+        pdf.set_font("Helvetica", style="B", size=9.5)
+        pdf.set_text_color(15, 23, 42)
+        pdf.multi_cell(
+            pdf.epw,
+            6,
+            _pdf_text(f"{idx}. {flag.rule_id} v{flag.rule_version} - {rule.title}"),
+            fill=True,
+            new_x="LMARGIN",
+            new_y="NEXT",
         )
-        _add_pdf_text(
-            pdf,
-            f"Invoice: {invoice.invoice_no or 'Not available'} | "
-            f"Supplier: {invoice.vendor_name or 'Not available'} | "
-            f"At risk: INR {_money(flag.amount_at_risk)}",
+        pdf.set_font("Helvetica", size=9)
+        pdf.set_text_color(51, 65, 85)
+        pdf.multi_cell(
+            pdf.epw,
+            5.5,
+            _pdf_text(
+                f"Invoice: {invoice.invoice_no or 'N/A'}  |  "
+                f"Supplier: {invoice.vendor_name or 'N/A'}  |  "
+                f"At Risk: INR {_money(flag.amount_at_risk)}"
+            ),
+            new_x="LMARGIN",
+            new_y="NEXT",
         )
-        _add_pdf_text(pdf, flag.explanation)
+        pdf.set_text_color(71, 85, 105)
+        pdf.multi_cell(pdf.epw, 5, _pdf_text(flag.explanation), new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(2.5)
 
-    pdf.ln(3)
-    _add_pdf_text(pdf, "Supplier Trust Scores", bold=True)
+    _add_section_heading(pdf, "2. Supplier Trust Scores")
     if not supplier_gstins:
         _add_pdf_text(pdf, "No suppliers are linked to this organization.")
-    for gstin in sorted(supplier_gstins):
-        trust = trust_scores.get(gstin)
-        if trust is not None:
-            _add_pdf_text(
-                pdf,
-                f"{gstin}: {trust.score}/100 "
-                f"(mismatches {trust.mismatch_count}; "
-                f"businesses affected {trust.businesses_affected})",
-            )
-        else:
-            _add_pdf_text(pdf, f"{gstin}: score unavailable")
+    else:
+        pdf.set_fill_color(241, 245, 249)
+        pdf.set_font("Helvetica", style="B", size=8.5)
+        pdf.set_text_color(15, 23, 42)
+        pdf.cell(pdf.epw * 0.38, 6, "Supplier GSTIN", border=1, fill=True)
+        pdf.cell(pdf.epw * 0.20, 6, "Trust Score", border=1, fill=True)
+        pdf.cell(pdf.epw * 0.20, 6, "Mismatches", border=1, fill=True)
+        pdf.cell(pdf.epw * 0.22, 6, "Orgs Affected", border=1, fill=True, new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font("Helvetica", size=8.5)
+        pdf.set_text_color(51, 65, 85)
+        for gstin in sorted(supplier_gstins):
+            trust = trust_scores.get(gstin)
+            pdf.cell(pdf.epw * 0.38, 6, _pdf_text(gstin), border=1)
+            if trust is not None:
+                pdf.cell(pdf.epw * 0.20, 6, f"{trust.score}/100", border=1)
+                pdf.cell(pdf.epw * 0.20, 6, str(trust.mismatch_count), border=1)
+                pdf.cell(pdf.epw * 0.22, 6, str(trust.businesses_affected), border=1, new_x="LMARGIN", new_y="NEXT")
+            else:
+                pdf.cell(pdf.epw * 0.62, 6, "Score unavailable", border=1, new_x="LMARGIN", new_y="NEXT")
 
-    pdf.ln(3)
-    _add_pdf_text(pdf, "Recent audit trail", bold=True)
+    _add_section_heading(pdf, "3. Append-Only Audit Trail")
     if not audit_events:
         _add_pdf_text(pdf, "No audit events recorded.")
-    for audit_event in audit_events:
-        _add_pdf_text(
-            pdf,
-            f"{audit_event.created_at.isoformat()} | {audit_event.action} | "
-            f"{audit_event.entity_type} {audit_event.entity_id}",
-        )
+    else:
+        pdf.set_fill_color(241, 245, 249)
+        pdf.set_font("Helvetica", style="B", size=8)
+        pdf.set_text_color(15, 23, 42)
+        pdf.cell(pdf.epw * 0.26, 6, "Timestamp", border=1, fill=True)
+        pdf.cell(pdf.epw * 0.30, 6, "Action", border=1, fill=True)
+        pdf.cell(pdf.epw * 0.44, 6, "Entity Reference", border=1, fill=True, new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font("Helvetica", size=8)
+        pdf.set_text_color(51, 65, 85)
+        for audit_event in audit_events:
+            ts = audit_event.created_at.strftime("%Y-%m-%d %H:%M UTC")
+            pdf.cell(pdf.epw * 0.26, 5.5, _pdf_text(ts), border=1)
+            pdf.cell(pdf.epw * 0.30, 5.5, _pdf_text(audit_event.action), border=1)
+            pdf.cell(
+                pdf.epw * 0.44,
+                5.5,
+                _pdf_text(f"{audit_event.entity_type} {audit_event.entity_id}"),
+                border=1,
+                new_x="LMARGIN",
+                new_y="NEXT",
+            )
+
+    _add_section_heading(pdf, "4. Compliance Notice & Signatory Verification")
+    pdf.set_font("Helvetica", size=9)
+    pdf.set_text_color(71, 85, 105)
+    pdf.multi_cell(
+        pdf.epw,
+        5,
+        _pdf_text(
+            f"Evidentiary Notice: This working-paper pack reflects deterministic GST rule "
+            f"evaluations, supplier trust signals, and append-only audit logs recorded for "
+            f"{org_name}. It is intended for internal pre-filing review and Chartered "
+            f"Accountant verification and does not constitute a statutory GST Portal filing."
+        ),
+        new_x="LMARGIN",
+        new_y="NEXT",
+    )
+    pdf.ln(10)
+    y_sig = pdf.get_y()
+    col_w = (pdf.epw - 14) / 2
+    pdf.set_draw_color(148, 163, 184)
+    pdf.line(pdf.l_margin, y_sig, pdf.l_margin + col_w, y_sig)
+    pdf.line(pdf.l_margin + col_w + 14, y_sig, pdf.w - pdf.r_margin, y_sig)
+    pdf.ln(2)
+    pdf.set_font("Helvetica", style="B", size=9)
+    pdf.set_text_color(15, 23, 42)
+    pdf.cell(col_w, 5, _pdf_text(f"Authorised Signatory ({org_name})"))
+    pdf.cell(14, 5, "")
+    pdf.cell(col_w, 5, "Chartered Accountant / Reviewer", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", size=8)
+    pdf.set_text_color(100, 116, 139)
+    pdf.cell(col_w, 4, "Name, Designation & Date")
+    pdf.cell(14, 4, "")
+    pdf.cell(col_w, 4, "Membership No., UDIN, Seal & Date", new_x="LMARGIN", new_y="NEXT")
 
     return bytes(pdf.output())
 

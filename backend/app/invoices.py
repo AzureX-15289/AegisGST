@@ -18,6 +18,7 @@ from app.models import (
     RuleLibrary,
     User,
 )
+from app.ledger import reconcile_invoice_against_latest_gstr2b
 from app.rules_engine import evaluate_invoice
 from app.schemas import CorrectedExtractedInvoiceFields
 
@@ -78,7 +79,7 @@ def _flag_response(flag: ComplianceFlag, rule: RuleLibrary) -> dict[str, object]
 @router.get("")
 def list_invoices(
     org_id: UUID,
-    status: Literal["pending_review", "confirmed", "rejected"] | None = None,
+    status: Literal["pending_review", "confirmed", "rejected", "missing"] | None = None,
     user: User = Depends(current_user),
     db: DBSession = Depends(get_db),
 ) -> list[dict[str, object]]:
@@ -104,27 +105,84 @@ def list_invoices(
         .outerjoin(open_flag_totals, open_flag_totals.c.invoice_id == Invoice.id)
         .filter(Invoice.org_id == org_id)
     )
-    if status is not None:
-        query = query.filter(Invoice.status == status)
+    rows: list[dict[str, object]] = []
+    if status != "missing":
+        if status is not None:
+            query = query.filter(Invoice.status == status)
+        rows = [
+            {
+                "id": str(invoice.id),
+                "document_id": str(invoice.document_id),
+                "vendor_name": invoice.vendor_name,
+                "vendor_gstin": invoice.vendor_gstin,
+                "invoice_no": invoice.invoice_no,
+                "invoice_date": invoice.invoice_date,
+                "total": _format_money(invoice.total),
+                "status": invoice.status,
+                "created_at": invoice.created_at.isoformat(),
+                "open_flags_count": int(open_flags_count),
+                "total_amount_at_risk": _format_money(amount_at_risk) or "0.00",
+            }
+            for invoice, open_flags_count, amount_at_risk in query.order_by(
+                Invoice.created_at.desc()
+            ).all()
+        ]
 
-    return [
-        {
-            "id": str(invoice.id),
-            "document_id": str(invoice.document_id),
-            "vendor_name": invoice.vendor_name,
-            "vendor_gstin": invoice.vendor_gstin,
-            "invoice_no": invoice.invoice_no,
-            "invoice_date": invoice.invoice_date,
-            "total": _format_money(invoice.total),
-            "status": invoice.status,
-            "created_at": invoice.created_at.isoformat(),
-            "open_flags_count": int(open_flags_count),
-            "total_amount_at_risk": _format_money(amount_at_risk) or "0.00",
-        }
-        for invoice, open_flags_count, amount_at_risk in query.order_by(
-            Invoice.created_at.desc()
-        ).all()
-    ]
+    if status in (None, "missing"):
+        latest_recon = (
+            db.query(AuditEvent)
+            .filter(
+                AuditEvent.org_id == org_id,
+                AuditEvent.action == "reconciliation.gstr2b",
+            )
+            .order_by(AuditEvent.created_at.desc())
+            .first()
+        )
+        missing_bills = (
+            (latest_recon.metadata_json or {}).get("missing_bills", [])
+            if latest_recon
+            else []
+        )
+        if missing_bills:
+            existing_keys = {
+                (
+                    inv.vendor_gstin.strip().upper(),
+                    inv.invoice_no.strip().casefold(),
+                )
+                for inv in db.query(Invoice)
+                .filter(
+                    Invoice.org_id == org_id,
+                    Invoice.vendor_gstin.is_not(None),
+                    Invoice.invoice_no.is_not(None),
+                )
+                .all()
+            }
+            missing_rows = []
+            for bill in missing_bills:
+                gstin = str(bill.get("gstin") or "").strip().upper()
+                inv_no = str(bill.get("invoice_no") or "").strip()
+                if not gstin or not inv_no:
+                    continue
+                if (gstin, inv_no.casefold()) in existing_keys:
+                    continue
+                missing_rows.append(
+                    {
+                        "id": f"missing-{gstin}-{inv_no}",
+                        "document_id": "",
+                        "vendor_name": None,
+                        "vendor_gstin": gstin,
+                        "invoice_no": inv_no,
+                        "invoice_date": None,
+                        "total": bill.get("total"),
+                        "status": "missing",
+                        "created_at": latest_recon.created_at.isoformat(),
+                        "open_flags_count": 1,
+                        "total_amount_at_risk": bill.get("tax") or "0.00",
+                    }
+                )
+            rows = missing_rows + rows
+
+    return rows
 
 
 @router.get("/{invoice_id}")
@@ -207,6 +265,7 @@ def confirm_invoice(
     db.flush()
 
     evaluate_invoice(db, invoice, user.id)
+    reconcile_invoice_against_latest_gstr2b(db, invoice)
     db.add(
         AuditEvent(
             org_id=org_id,

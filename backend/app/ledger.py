@@ -452,6 +452,32 @@ def reconcile_gstr2b(
             )
         )
 
+    uploaded_keys = {
+        _normalized_invoice_key(inv.vendor_gstin, inv.invoice_no)
+        for inv in invoices
+        if inv.vendor_gstin and inv.invoice_no
+    }
+    missing_bills = [
+        {
+            "gstin": entry.gstin,
+            "invoice_no": entry.invoice_no,
+            "taxable": _money(entry.taxable),
+            "tax": _money(entry.tax),
+            "total": _money(entry.taxable + entry.tax),
+        }
+        for key, entry in entries.items()
+        if key not in uploaded_keys
+    ]
+    gstr2b_entries = {
+        f"{entry.gstin}|{entry.invoice_no.casefold()}": {
+            "gstin": entry.gstin,
+            "invoice_no": entry.invoice_no,
+            "taxable": _money(entry.taxable),
+            "tax": _money(entry.tax),
+        }
+        for entry in entries.values()
+    }
+
     db.add_all(new_flags)
     db.flush()
     for gstin in sorted(supplier_gstins):
@@ -470,6 +496,8 @@ def reconcile_gstr2b(
                 "missing_count": missing_count,
                 "mismatch_count": mismatch_count,
                 "new_flags_created": len(new_flags),
+                "missing_bills": missing_bills,
+                "gstr2b_entries": gstr2b_entries,
                 "cleared_open_flags": [
                     {
                         "flag_id": str(flag.id),
@@ -498,6 +526,96 @@ def reconcile_gstr2b(
         "mismatch_count": mismatch_count,
         "new_flags_created": len(new_flags),
     }
+
+
+def reconcile_invoice_against_latest_gstr2b(db: DBSession, invoice: Invoice) -> None:
+    latest_recon = (
+        db.query(AuditEvent)
+        .filter(
+            AuditEvent.org_id == invoice.org_id,
+            AuditEvent.action == "reconciliation.gstr2b",
+        )
+        .order_by(AuditEvent.created_at.desc())
+        .first()
+    )
+    entries = (
+        (latest_recon.metadata_json or {}).get("gstr2b_entries")
+        if latest_recon
+        else None
+    )
+    if not isinstance(entries, dict):
+        return
+
+    rule = db.get(RuleLibrary, "RECON-001")
+    if rule is None or rule.version != RULE_VERSION:
+        return
+
+    stale_flags = (
+        db.query(ComplianceFlag)
+        .filter(
+            ComplianceFlag.org_id == invoice.org_id,
+            ComplianceFlag.invoice_id == invoice.id,
+            ComplianceFlag.rule_id == rule.id,
+            ComplianceFlag.status == "open",
+        )
+        .all()
+    )
+    for flag in stale_flags:
+        db.delete(flag)
+    db.flush()
+
+    entry = None
+    if invoice.vendor_gstin and invoice.invoice_no:
+        gstin, inv_no = _normalized_invoice_key(
+            invoice.vendor_gstin, invoice.invoice_no
+        )
+        entry = entries.get(f"{gstin}|{inv_no}")
+
+    invoice_tax = _invoice_tax(invoice)
+    if entry is None:
+        explanation = (
+            f"Supplier invoice {invoice.invoice_no or '(number unavailable)'} "
+            f"for GSTIN {invoice.vendor_gstin or '(GSTIN unavailable)'} "
+            f"is missing from the uploaded GSTR-2B filing. "
+            f"Rule {rule.id} v{rule.version}."
+        )
+        db.add(
+            ComplianceFlag(
+                org_id=invoice.org_id,
+                invoice_id=invoice.id,
+                rule_id=rule.id,
+                rule_version=rule.version,
+                category=rule.category,
+                amount_at_risk=invoice_tax.quantize(CENT),
+                explanation=explanation,
+                status="open",
+            )
+        )
+    else:
+        entry_tax = Decimal(str(entry["tax"]))
+        difference = abs(invoice_tax - entry_tax)
+        if difference > ONE_DOLLAR:
+            explanation = (
+                f"GSTR-2B tax ₹{_money(entry_tax)} differs from invoice tax "
+                f"₹{_money(invoice_tax)} by ₹{_money(difference)}. "
+                f"Rule {rule.id} v{rule.version}."
+            )
+            db.add(
+                ComplianceFlag(
+                    org_id=invoice.org_id,
+                    invoice_id=invoice.id,
+                    rule_id=rule.id,
+                    rule_version=rule.version,
+                    category=rule.category,
+                    amount_at_risk=invoice_tax.quantize(CENT),
+                    explanation=explanation,
+                    status="open",
+                )
+            )
+
+    db.flush()
+    if invoice.vendor_gstin and invoice.vendor_gstin.strip():
+        recalculate_supplier_trust(db, invoice.vendor_gstin)
 
 
 @router.get("/suppliers/{gstin}/trust")

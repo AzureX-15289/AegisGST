@@ -6,7 +6,11 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
 ph = PasswordHasher()
-IS_PROD = os.getenv("ENVIRONMENT", os.getenv("VERCEL_ENV", "dev")) == "production"
+IS_PROD = (
+    os.getenv("ENVIRONMENT", os.getenv("VERCEL_ENV", "dev")).lower() == "production"
+    or os.getenv("RENDER", "").lower() == "true"
+    or bool(os.getenv("RAILWAY_ENVIRONMENT"))
+)
 PEPPER = os.getenv("AUTH_PEPPER", "").strip()
 if IS_PROD and PEPPER in {
     "",

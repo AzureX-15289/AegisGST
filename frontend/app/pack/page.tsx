@@ -63,6 +63,9 @@ export default function PackPage() {
     auditLoading || loadedAuditOrgId !== currentOrg?.org_id;
   const canSimulateFiling =
     currentOrg?.role === "owner" || currentOrg?.role === "accountant";
+  const latestReconciliation = auditEvents.find(
+    (event) => event.action === "reconciliation.gstr2b",
+  );
 
   useEffect(() => {
     if (authLoading) return;
@@ -296,6 +299,34 @@ export default function PackPage() {
           </p>
         )}
       </Card>
+
+      {latestReconciliation && (
+        <Card
+          title={tr("Latest GSTR-2B Reconciliation")}
+          subtitle={formatAuditTimestamp(latestReconciliation.created_at, locale)}
+        >
+          <dl className="grid grid-cols-3 gap-3 text-center sm:text-left">
+            <div className="rounded-lg border border-slate-200 p-3">
+              <dt className="text-xs text-gray-500">{tr("Matched")}</dt>
+              <dd className="mt-1 text-lg font-bold tabular-nums text-emerald-700">
+                {String(latestReconciliation.metadata_json.matched_count ?? 0)}
+              </dd>
+            </div>
+            <div className="rounded-lg border border-slate-200 p-3">
+              <dt className="text-xs text-gray-500">{tr("Missing")}</dt>
+              <dd className="mt-1 text-lg font-bold tabular-nums text-rose-700">
+                {String(latestReconciliation.metadata_json.missing_count ?? 0)}
+              </dd>
+            </div>
+            <div className="rounded-lg border border-slate-200 p-3">
+              <dt className="text-xs text-gray-500">{tr("Tax mismatches")}</dt>
+              <dd className="mt-1 text-lg font-bold tabular-nums text-amber-700">
+                {String(latestReconciliation.metadata_json.mismatch_count ?? 0)}
+              </dd>
+            </div>
+          </dl>
+        </Card>
+      )}
 
       <Card title={t("evidenceIncluded")}>
         <ul className="space-y-3">

@@ -48,7 +48,11 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 COOKIE_NAME = "session"
 COOKIE_MAX_AGE = 7 * 24 * 3600
-IS_PROD = os.getenv("ENVIRONMENT", os.getenv("VERCEL_ENV", "dev")) == "production"
+IS_PROD = (
+    os.getenv("ENVIRONMENT", os.getenv("VERCEL_ENV", "dev")).lower() == "production"
+    or os.getenv("RENDER", "").lower() == "true"
+    or bool(os.getenv("RAILWAY_ENVIRONMENT"))
+)
 LOGIN_RATE_LIMIT = 15
 LOGIN_RATE_WINDOW_SECONDS = 5 * 60
 _login_attempts: dict[tuple[str, str], deque[float]] = {}

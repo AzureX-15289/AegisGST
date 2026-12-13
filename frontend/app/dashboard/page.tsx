@@ -136,6 +136,9 @@ export default function DashboardPage() {
   const [demoSeedError, setDemoSeedError] = useState<string | null>(null);
   const [demoSeedMessage, setDemoSeedMessage] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [fixItem, setFixItem] = useState<
+    LeakLedgerResponse["items"][number] | null
+  >(null);
   const [reconciliationOpen, setReconciliationOpen] = useState(false);
   const [reconciliationFile, setReconciliationFile] = useState<File | null>(null);
   const [reconciliationError, setReconciliationError] = useState<string | null>(
@@ -587,8 +590,9 @@ export default function DashboardPage() {
                           <p className="text-base font-bold tabular-nums text-gray-950 sm:text-lg">
                             {formatRupees(item.amount_at_risk, locale)}
                           </p>
-                          <Link
-                            href={`/invoices/${encodeURIComponent(item.invoice_id)}`}
+                          <button
+                            type="button"
+                            onClick={() => setFixItem(item)}
                             className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 md:order-last dark:bg-indigo-400/15 dark:text-indigo-200 dark:hover:bg-indigo-400/25"
                           >
                             {t("Review & Fix")}
@@ -604,7 +608,7 @@ export default function DashboardPage() {
                             >
                               <path d="m9 18 6-6-6-6" />
                             </svg>
-                          </Link>
+                          </button>
                         </div>
                         <span
                           className={`w-fit whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${trustScoreClasses(item.supplier_trust_score)}`}
@@ -714,6 +718,53 @@ export default function DashboardPage() {
               }}
             />
           </form>
+        )}
+      </Modal>
+
+      <Modal
+        open={Boolean(fixItem)}
+        onClose={() => setFixItem(null)}
+        title={t("Missing GST or compliance details")}
+        size="md"
+        footer={
+          fixItem ? (
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  const targetId = fixItem.invoice_id;
+                  setFixItem(null);
+                  router.push(`/invoices/${encodeURIComponent(targetId)}`);
+                }}
+              >
+                {t("Edit & re-check")}
+              </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  setFixItem(null);
+                  router.push("/upload");
+                }}
+              >
+                {t("Upload updated bill")}
+              </Button>
+            </>
+          ) : null
+        }
+      >
+        {fixItem && (
+          <p className="text-sm leading-6 text-gray-600 dark:text-slate-300">
+            {t(
+              "Upload a clearer or updated bill for {vendor}, or edit its GSTIN and re-run the compliance check.",
+              {
+                vendor:
+                  fixItem.vendor_name ||
+                  fixItem.invoice_no ||
+                  t("this invoice"),
+              },
+            )}
+          </p>
         )}
       </Modal>
     </main>

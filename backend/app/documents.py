@@ -13,6 +13,7 @@ from app.db import get_db
 from app.deps import current_user, require_client_user, require_role
 from app.gemini import ExtractionError, extract_invoice, normalize_confidence
 from app.models import AuditEvent, Document, Invoice, User
+from app.ledger import reconcile_invoice_against_latest_gstr2b
 from app.rules_engine import evaluate_invoice
 
 router = APIRouter(
@@ -198,6 +199,7 @@ def upload_document(
             existing_inv.confidence_json = json.dumps(extracted["confidence"])
             db.flush()
             evaluate_invoice(db, existing_inv, user.id)
+            reconcile_invoice_against_latest_gstr2b(db, existing_inv)
             db.commit()
             return _invoice_to_response(existing_doc, existing_inv, duplicate=True)
 
@@ -241,6 +243,7 @@ def upload_document(
     try:
         db.flush()
         evaluate_invoice(db, inv, user.id)
+        reconcile_invoice_against_latest_gstr2b(db, inv)
         db.add(
             AuditEvent(
                 org_id=org_id,

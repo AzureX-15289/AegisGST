@@ -22,8 +22,13 @@ const statusTabs: Array<{ value: StatusFilter; label: string }> = [
   { value: "confirmed", label: "Extraction confirmed" },
 ];
 
+
 function isMissingInvoice(invoice: InvoiceSummary) {
-  return !invoice.vendor_gstin || invoice.open_flags_count > 0;
+  return (
+    (invoice.status as string) === "missing" ||
+    !invoice.vendor_gstin ||
+    invoice.open_flags_count > 0
+  );
 }
 const LOCALE_TAGS = {
   en: "en-IN",
@@ -44,12 +49,14 @@ function formatRupees(value: string | null, locale: keyof typeof LOCALE_TAGS) {
   }).format(amount);
 }
 
-function statusLabel(status: InvoiceStatus) {
+function statusLabel(status: InvoiceStatus | "missing") {
+  if (status === "missing") return "Missing bill";
   if (status === "confirmed") return "Extraction confirmed";
   return status.replaceAll("_", " ");
 }
 
-function statusClasses(status: InvoiceStatus) {
+function statusClasses(status: InvoiceStatus | "missing") {
+  if (status === "missing") return "bg-rose-100 text-rose-800";
   if (status === "confirmed") return "bg-green-100 text-green-800";
   if (status === "rejected") return "bg-red-100 text-red-800";
   return "bg-amber-100 text-amber-900";
@@ -447,17 +454,19 @@ export default function InvoicesPage() {
         )}
       </p>
       <div className="flex flex-col gap-2.5 sm:flex-row sm:justify-end">
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={() => {
-            const targetId = missingPromptInvoice.id;
-            setMissingPromptInvoice(null);
-            router.push(`/invoices/${targetId}`);
-          }}
-        >
-          {t("Edit & re-check")}
-        </Button>
+        {(missingPromptInvoice.status as string) !== "missing" && (
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              const targetId = missingPromptInvoice.id;
+              setMissingPromptInvoice(null);
+              router.push(`/invoices/${targetId}`);
+            }}
+          >
+            {t("Edit & re-check")}
+          </Button>
+        )}
         <Button
           type="button"
           onClick={() => {
