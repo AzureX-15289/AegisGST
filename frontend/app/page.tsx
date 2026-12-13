@@ -35,6 +35,7 @@ export default function Home() {
   const t = useT();
   const [error, setError] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
+  
 
   async function handleLogout() {
     setError(null);
@@ -71,11 +72,15 @@ export default function Home() {
       <main className="relative isolate mx-auto w-full max-w-[1440px] overflow-hidden px-4 py-10 sm:px-6 lg:px-8 lg:py-16">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -right-36 top-0 -z-10 h-[28rem] w-[28rem] rounded-full bg-indigo-400/15 blur-3xl animate-float-slow"
+          className="pointer-events-none absolute -right-36 top-0 -z-10 h-[28rem] w-[28rem] rounded-full bg-indigo-400/15 blur-3xl"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute left-1/4 top-48 -z-10 h-80 w-80 rounded-full bg-emerald-400/10 blur-3xl animate-float-slow"
+          className="pointer-events-none absolute left-1/4 top-48 -z-10 h-80 w-80 rounded-full bg-emerald-400/10 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 -z-20 h-[34rem] bg-[radial-gradient(#94a3b8_1px,transparent_1px)] [background-size:22px_22px] opacity-25 [mask-image:radial-gradient(ellipse_at_center,black_40%,transparent_80%)] dark:opacity-[0.08]"
         />
         {error && (
           <div className="mb-6">
@@ -97,7 +102,7 @@ export default function Home() {
             <div className="mt-8 flex flex-wrap gap-3">
               <Link
                 href="/signup"
-                className="inline-flex min-h-12 items-center justify-center rounded-xl bg-gradient-to-r from-indigo-600 to-indigo-500 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-600/20 transition hover:from-indigo-700 hover:to-indigo-600"
+                className="button-shimmer relative inline-flex min-h-12 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-r from-indigo-600 to-indigo-500 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-600/20 transition hover:from-indigo-700 hover:to-indigo-600"
               >
                 {t("Create a business account")}
               </Link>
@@ -108,24 +113,42 @@ export default function Home() {
                 {t("Sign in")}
               </Link>
             </div>
-            <p className="mt-5 text-xs font-medium text-slate-500 dark:text-slate-400">
-              {t("AI explains and drafts. Deterministic rules track flags, deadlines, and exposure.")}
-            </p>
+            <div className="mt-6 flex flex-wrap gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">
+              {[
+                t("Deterministic GST rules"),
+                t("GSTR-2B matching"),
+                t("Human-reviewed AI"),
+                t("CA-ready audit pack"),
+              ].map((pill) => (
+                <span
+                  key={pill}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white/70 px-3 py-1 dark:border-white/10 dark:bg-white/[0.04]"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-indigo-500 dark:bg-indigo-300" />
+                  {pill}
+                </span>
+              ))}
+            </div>
           </div>
 
           <div className="relative">
             <div className="absolute -inset-4 rounded-[2rem] bg-gradient-to-br from-indigo-500/15 via-transparent to-emerald-500/10 blur-2xl" />
             <Card className="relative overflow-hidden p-6 sm:p-8">
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-indigo-500 via-violet-500 to-emerald-500"
+              />
               <div className="flex items-center justify-between gap-4">
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-indigo-600 dark:text-indigo-300">
+                  <p className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-indigo-600 dark:text-indigo-300">
+                    <span className="inline-flex h-2 w-2 rounded-full bg-emerald-500" />
                     {t("Compliance overview")}
                   </p>
                   <h2 className="mt-2 text-xl font-semibold text-slate-950 dark:text-white">
                     {t("Every risk has a reason.")}
                   </h2>
                 </div>
-                <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 dark:bg-indigo-400/10 dark:text-indigo-300">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-50 to-emerald-50 text-indigo-600 ring-1 ring-indigo-200/60 dark:from-indigo-500/15 dark:to-emerald-500/10 dark:text-indigo-300 dark:ring-indigo-400/20">
                   <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" aria-hidden="true">
                     <path d="M12 3 21 7v5c0 5-3.8 8-9 10-5.2-2-9-5-9-10V7l9-4Z" stroke="currentColor" strokeWidth="1.7" />
                     <path d="m8 12 2.5 2.5L16 9" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
@@ -140,7 +163,7 @@ export default function Home() {
                 ].map(([title, detail, tag]) => (
                   <div
                     key={title}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/80 p-4 dark:border-white/[0.08] dark:bg-[#141C2F]/70"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/80 p-4 transition hover:border-indigo-200 hover:bg-white dark:border-white/[0.08] dark:bg-[#141C2F]/70 dark:hover:border-indigo-400/30 dark:hover:bg-[#182238]"
                   >
                     <div>
                       <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -184,11 +207,17 @@ export default function Home() {
 
         <section className="mt-16 grid gap-4 md:grid-cols-3">
           {highlights.map((item) => (
-            <Card key={item.number} className="p-5">
-              <p className="font-mono text-xs font-bold text-indigo-600 dark:text-indigo-300">
-                {item.number}
-              </p>
-              <h2 className="mt-3 text-base font-semibold text-slate-950 dark:text-white">
+            <Card
+              key={item.number}
+              className="group relative overflow-hidden p-5 transition duration-200 hover:-translate-y-0.5 hover:border-indigo-300/70 dark:hover:border-indigo-400/30"
+            >
+              <div className="flex items-center justify-between">
+                <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-50 font-mono text-xs font-bold text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300">
+                  {item.number}
+                </span>
+                <span className="h-1.5 w-8 rounded-full bg-slate-200 transition-colors group-hover:bg-indigo-400 dark:bg-white/10 dark:group-hover:bg-indigo-400/60" />
+              </div>
+              <h2 className="mt-4 text-base font-semibold text-slate-950 dark:text-white">
                 {t(item.title)}
               </h2>
               <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">

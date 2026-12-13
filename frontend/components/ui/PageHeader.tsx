@@ -21,14 +21,14 @@ export function PageHeader({
   actions,
 }: PageHeaderProps) {
   return (
-    <header className="space-y-4">
+    <header className="space-y-3 sm:space-y-4">
       {backHref && backLabel && (
         <Link
           href={backHref}
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 transition-colors hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-300"
+          className="group inline-flex min-h-8 items-center gap-1.5 py-1 text-xs font-medium text-slate-500 transition-colors hover:text-indigo-600 sm:text-sm dark:text-slate-400 dark:hover:text-indigo-300"
         >
           <svg
-            className="h-4 w-4"
+            className="h-4 w-4 transition-transform group-hover:-translate-x-0.5"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -43,10 +43,11 @@ export function PageHeader({
         </Link>
       )}
 
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-3 sm:gap-4">
         <div className="min-w-0">
           {eyebrow && (
-            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-indigo-600 dark:text-indigo-300 sm:text-xs">
+            <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.18em] text-indigo-600 dark:text-indigo-300 sm:text-xs">
+              <span className="h-1.5 w-1.5 rounded-full bg-indigo-500 dark:bg-indigo-300" />
               {eyebrow}
             </p>
           )}

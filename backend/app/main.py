@@ -11,7 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import Response as StarletteResponse
 
-from app import models as _models  # noqa: F401
+from app import models as _models  
 from app.auth import router as auth_router
 from app.ca import router as ca_router
 from app.db import Base, SessionLocal, engine

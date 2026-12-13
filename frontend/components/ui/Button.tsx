@@ -11,7 +11,7 @@ const variantClasses = {
   primary:
     "bg-gradient-to-r from-indigo-600 to-indigo-500 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_8px_24px_rgba(79,70,229,0.18)] hover:from-indigo-700 hover:to-indigo-600 hover:shadow-indigo-500/35 focus:ring-indigo-500",
   secondary:
-    "border border-slate-200 bg-white/80 text-slate-700 hover:bg-slate-50 focus:ring-indigo-500 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-100 dark:hover:bg-white/[0.08]",
+    "border border-slate-200 bg-white/80 text-slate-700 hover:border-slate-300 hover:bg-slate-50 focus:ring-indigo-500 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-100 dark:hover:border-white/20 dark:hover:bg-white/[0.08]",
   danger:
     "bg-rose-600 text-white hover:bg-rose-700 focus:ring-rose-500",
   ghost:
@@ -19,7 +19,7 @@ const variantClasses = {
 };
 
 const sizeClasses = {
-  sm: "min-h-11 px-3 py-2 text-sm",
+  sm: "min-h-9 px-3 py-1.5 text-xs sm:min-h-10 sm:text-sm",
   md: "min-h-11 px-4 py-2.5 text-sm",
 };
 
@@ -34,7 +34,7 @@ export function Button({
   ...props
 }: ButtonProps) {
   const classes = [
-    "relative inline-flex items-center justify-center gap-2 overflow-hidden rounded-xl font-semibold transition-all duration-200 hover:-translate-y-0.5 focus:outline-none focus:ring-2 focus:ring-offset-2 active:translate-y-0 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0",
+    "relative inline-flex items-center justify-center gap-2 overflow-hidden rounded-xl font-semibold transition-all duration-200 hover:-translate-y-0.5 focus:outline-none focus:ring-2 focus:ring-offset-2 dark:focus:ring-offset-[#060911] active:translate-y-0 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0",
     variantClasses[variant],
     sizeClasses[size],
     variant === "primary" && "button-shimmer",
