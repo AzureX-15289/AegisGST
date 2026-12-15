@@ -120,6 +120,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const menusRef = useRef<HTMLDivElement>(null);
   const isCa = user?.account_type === "ca";
+  const supportedLocales = Object.entries(LOCALE_LABELS).filter(
+    ([code]) => code === "en" || code === "hi",
+  );
+
+  useEffect(() => {
+    if (locale !== "en" && locale !== "hi") {
+      setLocale("en");
+    }
+  }, [locale, setLocale]);
 
   useEffect(() => {
     setOpenMenu(null);
@@ -264,7 +273,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   role="menu"
                   className="absolute right-0 z-40 mt-2 w-44 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-white/10 dark:bg-[#0D1322]"
                 >
-                  {Object.entries(LOCALE_LABELS).map(([code, label]) => (
+                  {supportedLocales.map(([code, label]) => (
                     <button
                       key={code}
                       type="button"
@@ -489,7 +498,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     }}
                     className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:border-white/10 dark:bg-[#141C2F] dark:text-slate-100"
                   >
-                    {Object.entries(LOCALE_LABELS).map(([code, label]) => (
+                    {supportedLocales.map(([code, label]) => (
                       <option key={code} value={code}>
                         {label}
                       </option>
