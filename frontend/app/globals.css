@@ -206,6 +206,12 @@ body {
   background-color: var(--bg-surface);
 }
 
+.dark .bg-amber-50,
+.dark .bg-yellow-50 {
+  background-color: rgba(245, 158, 11, 0.1);
+  border-color: rgba(245, 158, 11, 0.28);
+}
+
 .dark .bg-gray-100,
 .dark .bg-slate-100 {
   background-color: var(--bg-elevated);
