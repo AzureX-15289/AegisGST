@@ -2,21 +2,23 @@
 
 ### The Shield Between Your Business and the Paperwork
 
-AegisGST is an agentic compliance co-pilot for Indian micro-enterprises.
+**Live Demo:** [https://aegisgst.vercel.app](https://aegisgst.vercel.app)
 
-It ingests invoices, GST records, TDS documents, and e-way bills through camera capture, uploads, or CSV imports, extracts information using AI, validates it through a deterministic compliance engine, and surfaces issues as a **Leak Ledger™** ranked by the exact amount of money at risk.
+AegisGST is a mobile-friendly, pre-filing GST compliance and owner-accountant collaboration platform for Indian micro-enterprises.
 
-Most compliance software helps businesses file returns.
+It ingests purchase invoices, GST notices, and GSTR-2B CSVs through camera capture, file upload, or CSV import, extracts structured fields using Google Gemini, validates them through a deterministic Python compliance engine, and surfaces issues as a **Leak Ledger** ranked by exact rupee exposure.
 
+Most compliance software helps businesses file returns.  
 AegisGST helps businesses discover what is wrong *before* filing.
 
-The AI reads documents, explains notices, and drafts communication.
-
-The compliance engine performs every tax calculation, validation, reconciliation, and rule check deterministically.
+The AI reads unstructured documents and explains notices.  
+The deterministic engine performs every tax calculation, GSTIN checksum validation, and GSTR-2B reconciliation.
 
 > **We automate the paperwork, not the accountability.**
 
-**Status:** Production-grade prototype. Filing is currently simulated. Real GST filing requires GST Suvidha Provider (GSP) licensing.
+**Status:** Hackathon prototype. Pre-filing verification, GSTR-2B reconciliation, notice explanation, and Audit Pack PDF export are live. Final return filing remains strictly with the business owner or Chartered Accountant.
+
+> **Note for Evaluators:** The live prototype runs on free-tier cloud hosting and the free-tier Gemini API. On the first request, the server may take 15 to 30 seconds to wake up (please wait a few seconds and refresh once if needed), and invoice or notice extraction may take a few seconds due to free-tier API limits.
 
 ---
 
@@ -24,359 +26,140 @@ The compliance engine performs every tax calculation, validation, reconciliation
 
 India's micro-enterprises spend an enormous amount of time navigating compliance workflows that create little direct business value.
 
-Invoices arrive in WhatsApp groups, PDFs, emails, and paper bundles. Input Tax Credit is lost because suppliers fail to file. Filing deadlines are missed because nobody notices a missing document until the last minute. GST notices arrive long after the underlying issue occurred.
+Invoices arrive in bags, WhatsApp chats, PDFs, and paper bundles. Input Tax Credit (ITC) is put at risk when suppliers omit GSTINs, miscalculate tax, or fail to report invoices in GSTR-2B. Notices arrive long after the underlying issue occurred, and consignments risk being held at checkpoints over missing e-way bill checks.
 
 The result is predictable:
 
-- Hours spent collecting and organizing paperwork
-- Input Tax Credit left unclaimed
-- Penalties and late fees
-- Reconciliation disputes
-- Constant coordination between businesses and accountants
+- Hours spent collecting and organizing paperwork (15 to 20 hrs/month)
+- High filing overhead (₹1,500 to ₹3,000 per filing and 8 to 12% profit impact)
+- At-risk or delayed Input Tax Credit
+- Late fees, penalties, and reconciliation disputes
+- Constant back-and-forth between business owners and accountants
 
-The existing software ecosystem largely assumes that data is already clean.
-
-In reality, cleaning, validating, reconciling, and understanding compliance data is the hard part.
-
-That is the problem AegisGST solves.
+Existing accounting software largely assumes data is already clean. Cleaning, validating, reconciling, and understanding raw bills before filing is the hard part. That is the problem AegisGST solves.
 
 ---
 
 ## What AegisGST Does
 
-AegisGST operates upstream of filing.
+AegisGST operates upstream of return filing:
 
 ```text
-Documents
+Purchase Bills (Camera / PDF) & GSTR-2B CSV
     ↓
-AI Extraction
+AI Extraction (Google Gemini)
     ↓
-Deterministic Validation
+Deterministic Validation (GST-001, GST-002, EWAY-001)
     ↓
-Supplier Reconciliation
+GSTR-2B Reconciliation (RECON-001, ₹1.00 tolerance)
     ↓
-Risk Quantification
+Risk Quantification (Credit-Readiness & Supplier Trust Scores)
     ↓
-Drafted Resolution
+Human Review & Notice Explanation (ASMT-10, DRC-01, GSTR-3A)
     ↓
-Human Approval
+CA Portal & Audit Pack PDF
     ↓
-Audit Pack
-    ↓
-Filing
+Filing (Owner / CA)
 ```
 
-Instead of generating generic alerts, every issue is converted into financial exposure.
-
-```text
-₹18,000  ITC at Risk
-          Supplier invoice missing from GSTR-2B
-
-₹9,400   Late Fee Risk
-          GSTR-3B due in 4 days
-
-₹7,100   Potential Duplicate Claim
-          Invoice appears twice
-
-₹—        Consignment Risk
-           Missing e-way bill document
-```
-
-The owner sees:
-
-> ₹34,500 at risk across 6 active issues.
-
-The accountant sees a prioritized queue ranked entirely by rupees.
+Instead of generic alerts, every issue is quantified by rupee exposure so the owner and accountant know what to fix first.
 
 ---
 
 ## Two Experiences, One Compliance Record
 
-### Owner App
+### Owner Workspace
+Built for business owners who care about cash flow, not tax jargon:
 
-Built for business owners who care about cash flow, not tax jargon.
+- Snap or upload purchase bills directly from mobile or desktop
+- Track **Credit-Readiness Score (0-100)** and total **ITC at Risk**
+- Review flagged bills and **Missing** GSTR-2B entries
+- Edit extracted fields and automatically re-run all compliance checks
+- Decode `ASMT-10`, `DRC-01`, and `GSTR-3A` notices in plain language
+- Switch seamlessly between **English** and **Hindi**
 
-Owners can:
+### CA Portal & Audit Pack
+Built for Chartered Accountants and tax practitioners managing client workspaces:
 
-- Capture documents
-- Track compliance health
-- Review risks
-- Approve recommended actions
-- Monitor money protected
-
-Everything is explained in plain language and localized to the user's preferred language.
-
-### Accountant Workspace
-
-Built for Chartered Accountants and bookkeeping teams managing multiple businesses.
-
-Accountants can:
-
-- Review extraction results
-- Resolve mismatches
-- Reconcile supplier filings
-- Generate audit packs
-- Track compliance across clients
-
-A CA with twenty clients remains a single user with twenty organization memberships.
+- Receive pre-sorted exception queues instead of raw bags of bills
+- Inspect **Supplier Trust Scores** and GSTR-2B reconciliation summaries
+- Export a structured **Audit Pack PDF** (`fpdf2`) or print a formal legal pack
+- Review an append-only audit trail (`AuditEvent`) of every extraction, edit, and reconciliation
 
 ---
 
-## Flagship Feature: Leak Ledger™
+## Flagship Features
 
-The Leak Ledger is the core product.
+### Leak Ledger
+Most compliance tools ask *"What is wrong?"* AegisGST answers *"What is wrong, how much ITC is at risk, and what should be fixed first?"* Every flagged item carries rule citations, rupee exposure, and resolution status.
 
-Most compliance systems answer:
-
-> "What is wrong?"
-
-AegisGST answers:
-
-> "What is wrong, how much money is involved, and what should be fixed first?"
-
-Every entry contains:
-
-- Financial impact
-- Compliance category
-- Supporting evidence
-- Rule citation
-- Resolution status
-- Audit history
-
-The result is a compliance workflow organized around business impact rather than forms and deadlines.
-
----
-
-## Flagship Feature: Supplier Trust Score™
-
-Most businesses only see problems affecting themselves.
-
-AegisGST introduces a network-level reliability signal.
+### Supplier Trust Score
+AegisGST scores supplier filing reliability using reconciliation history:
 
 ```text
-Sharma Steel
-Trust Score: 42 / 100
-
-4 mismatches detected
-3 businesses affected
-2 delayed filing events
+Supplier Trust Score = 100 - (12 × mismatches) - (8 × delayed_filings)
 ```
 
-Trust Scores are generated from historical reconciliation outcomes, filing consistency, mismatch frequency, and document quality.
-
-A habitual problem supplier becomes visible long before a penalty appears.
-
-This creates a data network effect unavailable to standalone accounting software.
+Habitual non-compliant suppliers become visible before a tax notice arrives.
 
 ---
 
 ## The AI Boundary
 
-AegisGST follows a strict design principle:
+AegisGST follows a strict design principle: **Language models are never responsible for compliance outcomes.**
 
-**Language models are never responsible for compliance outcomes.**
+| AI Handles (Google Gemini) | Deterministic Python Engine Handles |
+|----------------------------|-------------------------------------|
+| Invoice OCR & Field Extraction | 15-Char GSTIN Checksum (`GST-001`) |
+| Notice Decoding (`ASMT-10`, `DRC-01`, `GSTR-3A`) | Tax Total Verification (`GST-002`) |
+| Plain-Language Explanations | ₹50,000+ E-Way Bill Flag (`EWAY-001`) |
+| | GSTR-2B Matching, ₹1.00 Tolerance (`RECON-001`) |
+| | Credit-Readiness & Supplier Trust Scoring |
 
-| AI Handles | Deterministic Engine Handles |
-|------------|-----------------------------|
-| OCR & Extraction | GST Calculations |
-| Notice Explanation | TDS Calculations |
-| Translation | ITC Eligibility |
-| Message Drafting | GSTIN Validation |
-| Language Generation | Reconciliation |
-| User Guidance | Duplicate Detection |
-
-All monetary calculations use `Decimal`, never floating-point arithmetic.
-
-Every compliance flag must reference a versioned rule.
-
-No rule citation. No flag.
+All monetary calculations use Python `Decimal`, never floating-point arithmetic.
 
 ---
 
-## Architecture
+## Tech Stack
 
-```text
-                      +-------------------+
-                      |   Owner Mobile    |
-                      +-------------------+
-                                |
-                                v
-                      +-------------------+
-                      | FastAPI Backend   |
-                      +-------------------+
-                                |
-          +---------------------+---------------------+
-          |                     |                     |
-          v                     v                     v
-  +---------------+   +----------------+   +----------------+
-  | AI Extraction |   | Audit Logging  |   | PostgreSQL     |
-  +---------------+   +----------------+   +----------------+
-        |
-        v
-+------------------------+
-| Deterministic Engine   |
-| GST / TDS / ITC Rules  |
-+------------------------+
-        |
-        v
-+------------------------+
-| Reconciliation Layer   |
-+------------------------+
-        |
-        v
-+------------------------+
-| Leak Ledger            |
-+------------------------+
-        |
-        v
-+------------------------+
-| Audit Pack Generator   |
-+------------------------+
-        |
-        v
-+------------------------+
-| Simulated Filing       |
-+------------------------+
-```
-
-### Stack
-
-- **Frontend:** Next.js, App Router, next-intl
-- **Backend:** FastAPI, Pydantic, Python 3.12
-- **AI:** Gemini with PaddleOCR fallback
+- **Frontend:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4 (deployed on Vercel)
+- **Backend:** Python, FastAPI, SQLAlchemy
 - **Database:** PostgreSQL
-- **Auth:** Argon2id + session-based authentication
-- **Documents:** WeasyPrint
-- **Localization:** Noto fonts + locale-aware workflows
-
----
-
-## Core Data Model
-
-```text
-users
-organizations
-memberships
-sessions
-invites
-
-documents
-invoices
-flags
-leak_ledger
-
-suppliers
-trust_scores
-
-packs
-audit_events
-
-rule_library
-```
-
-Multi-tenancy is membership-based.
-
-A user gains access through organization memberships rather than user-supplied organization identifiers. Every query is scoped through authenticated membership context.
-
----
-
-## Security
-
-Security principles are intentionally conservative.
-
-- Argon2id password hashing
-- HTTP-only secure session cookies
-- Server-side session storage
-- Role-based access control
-- Organization-level isolation
-- Login rate limiting
-- Append-only audit logging
-
-Every significant action is recorded and attributable.
-
----
-
-## Multilingual Strategy
-
-Owner-facing content is localized.
-
-Regulatory references are not.
-
-| Language | Status |
-|-----------|----------|
-| English | Native Reviewed |
-| Hindi | Native Reviewed |
-| Kannada | Machine Assisted |
-| Tamil | Machine Assisted |
-| Marathi | Machine Assisted |
-| Telugu | Machine Assisted |
-
-A tax-specific glossary is injected into all agent workflows to maintain terminology consistency.
-
-> We localize understanding, not the legal record.
+- **AI:** Google Gemini API (`gemini-2.5-flash` / `gemini-2.5-flash-lite`)
+- **PDF Generation:** `fpdf2` (`AuditPackPDF`) + browser print legal layout
+- **Auth & Security:** Argon2 (`argon2-cffi`) + pepper, SHA-256 database-backed `HttpOnly` session cookies (`SameSite=None; Secure` in production), login rate limiting, organization-scoped RBAC (`owner` / `ca`), and append-only `AuditEvent` logging
+- **Localization:** English (default) and Hindi (`@/lib/i18n`)
 
 ---
 
 ## Scope
 
-### Included
+### Included in v1 Prototype
+- Mobile-friendly camera, PDF, and image bill upload
+- AI extraction with human edit and automatic rule re-evaluation
+- Deterministic GST rules (`GST-001`, `GST-002`, `EWAY-001`, `RECON-001`)
+- GSTR-2B CSV bulk reconciliation and Missing Bills detection
+- Credit-Readiness Score and Supplier Trust Score
+- Plain-language GST notice explainer (`ASMT-10`, `DRC-01`, `GSTR-3A`)
+- CA Portal, Audit Pack PDF export, and append-only audit trail
+- English and Hindi UI support
 
-- Camera, upload, and CSV intake
-- AI extraction with confidence scoring
-- Human review workflows
-- GST validation
-- TDS validation
-- Reconciliation engine
-- Leak Ledger™
-- Supplier Trust Score™
-- Notice triage
-- E-way bill checks
-- Evidence Vault
-- Audit pack generation
-- Simulated filing
-- Audit logging
-
-### Not Included
-
-- Real GST filing
-- WhatsApp integrations
-- Inbound email processing
-- Native mobile applications
-- Autonomous filing agents
+### Intentionally Out of Scope (v1)
+- Direct GSTN portal return filing (filing stays with the owner or CA)
+- Live NIC e-way bill generation (`EWAY-001` flags ₹50,000+ bills for verification)
+- TDS return preparation
+- WhatsApp bot ingestion and native mobile apps
 
 ---
 
 ## Roadmap
 
-**Near Term**
-
-- Native review of all supported languages
-- Voice-based document intake
-- Rule-change impact analysis
-
-**Mid Term**
-
-- GST Suvidha Provider partnership
-- DPDP compliance program
-- Production reliability and monitoring
-
-**Long Term**
-
-The long-term vision is to transform verified compliance history into an MSME trust and credit-readiness layer.
-
-The same infrastructure that verifies invoices, reconciles supplier behavior, and tracks compliance risk can eventually support lending decisions, working-capital assessments, and broader business credibility systems.
+- **Near Term:** Multi-file batch / WhatsApp bill intake, fuzzy invoice-number normalization, and live GSTIN status checks
+- **Mid Term:** Automated GSTR-2B sync via licensed GST Suvidha Provider (GSP) APIs
+- **Long Term:** Turning verified compliance history into an MSME credit-readiness signal for working-capital lending
 
 ---
 
-## Vision
-
-Most businesses do not lose money because they lack customers.
-
-They lose money because critical operational systems remain invisible until something breaks.
-
-AegisGST makes compliance visible, measurable, and actionable.
-
-Instead of discovering issues after penalties arrive, businesses know where money is leaking, why it is happening, and what action will recover the most value.
-
 **AegisGST**  
-*The Shield Between Your Business and the Paperwork.*
+*The Shield Between Your Business and the Paperwork.*  
+Built by [Shaurya Singh](https://github.com/AzureX-15289)
