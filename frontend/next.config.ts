@@ -1,5 +1,7 @@
 import type { NextConfig } from "next";
 
+const backendUrl = (process.env.BACKEND_URL || "").replace(/\/+$/, "");
+
 const nextConfig: NextConfig = {
   cacheComponents: false,
   partialPrefetching: false,
@@ -10,6 +12,15 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  async rewrites() {
+    if (!backendUrl) return [];
+    return [
+      {
+        source: "/api/:path*",
+        destination: `${backendUrl}/:path*`,
+      },
+    ];
   },
 };
 
