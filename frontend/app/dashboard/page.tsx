@@ -622,21 +622,38 @@ export default function DashboardPage() {
                               )}
                             </div>
 
-                            <ul className="mt-3 space-y-2">
-                              {group.flags.map((flag) => (
-                                <li
-                                  key={flag.flag_id}
-                                  className="flex flex-wrap items-start gap-2 text-sm leading-6 text-gray-700"
-                                >
-                                  <span className="mt-0.5 shrink-0 rounded bg-gray-100 px-2 py-0.5 font-mono text-xs font-semibold text-gray-800 dark:bg-white/[0.08] dark:text-slate-200">
-                                    {flag.rule_id} · v{flag.rule_version}
-                                  </span>
-                                  <span className="min-w-0 flex-1">
-                                    {t(flag.explanation)}
-                                  </span>
-                                </li>
-                              ))}
-                            </ul>
+                            <details className="group mt-3 rounded-lg border border-slate-200/80 bg-slate-50/60 dark:border-white/[0.08] dark:bg-white/[0.02]">
+                              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                                <span className="flex flex-wrap items-center gap-1.5">
+                                  {group.flags.map((flag) => (
+                                    <span
+                                      key={flag.flag_id}
+                                      className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-800 shadow-sm dark:bg-white/[0.08] dark:text-slate-100"
+                                    >
+                                      {flag.rule_id}
+                                    </span>
+                                  ))}
+                                </span>
+                                <span className="shrink-0 text-[11px] text-indigo-600 transition-transform group-open:rotate-180 dark:text-indigo-300">
+                                  ▼
+                                </span>
+                              </summary>
+                              <ul className="space-y-2 border-t border-slate-200/70 px-3 py-2.5 dark:border-white/[0.06]">
+                                {group.flags.map((flag) => (
+                                  <li
+                                    key={flag.flag_id}
+                                    className="flex flex-col items-start gap-1 text-sm leading-6 text-gray-700 sm:flex-row sm:gap-2 dark:text-slate-300"
+                                  >
+                                    <span className="w-fit shrink-0 rounded bg-gray-100 px-2 py-0.5 font-mono text-xs font-semibold text-gray-800 sm:mt-0.5 dark:bg-white/[0.08] dark:text-slate-200">
+                                      {flag.rule_id} · v{flag.rule_version}
+                                    </span>
+                                    <span className="min-w-0 w-full break-words sm:flex-1">
+                                      {t(flag.explanation)}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </details>
 
                             <p className="mt-3 text-sm text-gray-500">
                               {item.vendor_name || t("Supplier not identified")}
