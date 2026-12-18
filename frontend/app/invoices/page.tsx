@@ -55,11 +55,21 @@ function statusLabel(status: InvoiceStatus | "missing") {
   return status.replaceAll("_", " ");
 }
 
+function isUnuploadedMissing(invoice: InvoiceSummary) {
+  return (invoice.status as string) === "missing";
+}
+
 function statusClasses(status: InvoiceStatus | "missing") {
-  if (status === "missing") return "bg-rose-100 text-rose-800";
-  if (status === "confirmed") return "bg-green-100 text-green-800";
-  if (status === "rejected") return "bg-red-100 text-red-800";
-  return "bg-amber-100 text-amber-900";
+  if (status === "missing") {
+    return "bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200";
+  }
+  if (status === "confirmed") {
+    return "bg-green-100 text-green-800 dark:bg-green-500/20 dark:text-green-200";
+  }
+  if (status === "rejected") {
+    return "bg-red-100 text-red-800 dark:bg-red-500/20 dark:text-red-200";
+  }
+  return "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200";
 }
 
 function InvoiceLink({ invoice }: { invoice: InvoiceSummary }) {
@@ -328,9 +338,9 @@ export default function InvoicesPage() {
                             >
                               {t(statusLabel(invoice.status))}
                             </span>
-                            {missing && (
-                              <span className="inline-flex rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800 dark:bg-rose-500/20 dark:text-rose-200">
-                                {t("Missing")}
+                            {missing && !isUnuploadedMissing(invoice) && (
+                              <span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-200">
+                                {t("Flagged")}
                               </span>
                             )}
                           </div>
@@ -368,9 +378,9 @@ export default function InvoicesPage() {
                         >
                           {t(statusLabel(invoice.status))}
                         </span>
-                        {missing && (
-                          <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800 dark:bg-rose-500/20 dark:text-rose-200">
-                            {t("Missing")}
+                        {missing && !isUnuploadedMissing(invoice) && (
+                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-200">
+                            {t("Flagged")}
                           </span>
                         )}
                       </div>
@@ -443,15 +453,25 @@ export default function InvoicesPage() {
   {missingPromptInvoice && (
     <>
       <p>
-        {t(
-          "Upload a clearer or updated bill for {vendor}, or edit its GSTIN and re-run the compliance check.",
-          {
-            vendor:
-              missingPromptInvoice.vendor_name ||
-              missingPromptInvoice.invoice_no ||
-              t("this invoice"),
-          },
-        )}
+        {(missingPromptInvoice.status as string) === "missing"
+          ? t(
+              "This invoice appears in GSTR-2B but has not been uploaded yet. Upload the bill for {vendor} to verify it.",
+              {
+                vendor:
+                  missingPromptInvoice.vendor_name ||
+                  missingPromptInvoice.invoice_no ||
+                  t("this invoice"),
+              },
+            )
+          : t(
+              "Upload a clearer or updated bill for {vendor}, or edit its GSTIN and re-run the compliance check.",
+              {
+                vendor:
+                  missingPromptInvoice.vendor_name ||
+                  missingPromptInvoice.invoice_no ||
+                  t("this invoice"),
+              },
+            )}
       </p>
       <div className="flex flex-col gap-2.5 sm:flex-row sm:justify-end">
         {(missingPromptInvoice.status as string) !== "missing" && (

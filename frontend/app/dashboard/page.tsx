@@ -557,78 +557,141 @@ export default function DashboardPage() {
               </div>
             ) : (
               <ol className="space-y-3">
-                {ledger.items.map((item, index) => (
-                  <li
-                    key={item.flag_id}
-                    className="rounded-xl border border-gray-200 p-4 md:p-5"
-                  >
-                    <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-semibold text-gray-500">
-                            {t("Priority {rank}", { rank: index + 1 })}
-                          </span>
-                          <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-800">
-                            {t(item.category)}
-                          </span>
-                          <span className="rounded bg-gray-100 px-2 py-1 font-mono text-xs font-semibold text-gray-800">
-                            {item.rule_id} · v{item.rule_version}
-                          </span>
-                        </div>
-                        <p className="mt-3 text-sm leading-6 text-gray-700">
-                          {t(item.explanation)}
-                        </p>
-                        <p className="mt-2 text-sm text-gray-500">
-                          {item.vendor_name || t("Supplier not identified")}
-                          {item.invoice_no
-                            ? ` · ${t("Invoice")} ${item.invoice_no}`
-                            : ""}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 flex-col gap-2.5 border-t border-slate-100 pt-3 md:items-end md:border-t-0 md:pt-0 dark:border-white/[0.06]">
-                        <div className="flex items-center justify-between gap-3 md:flex-col md:items-end md:gap-2">
-                          <p className="text-base font-bold tabular-nums text-gray-950 sm:text-lg">
-                            {formatRupees(item.amount_at_risk, locale)}
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => setFixItem(item)}
-                            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 md:order-last dark:bg-indigo-400/15 dark:text-indigo-200 dark:hover:bg-indigo-400/25"
-                          >
-                            {t("Review & Fix")}
-                            <svg
-                              className="h-3.5 w-3.5"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              aria-hidden="true"
+                {(() => {
+                  const groupedMap = new Map<
+                    string,
+                    {
+                      key: string;
+                      primary: (typeof ledger.items)[number];
+                      flags: typeof ledger.items;
+                      categories: string[];
+                      totalAtRisk: number;
+                    }
+                  >();
+                  for (const item of ledger.items) {
+                    const key =
+                      item.invoice_id ||
+                      `${item.vendor_name ?? ""}|${item.invoice_no ?? ""}|${item.flag_id}`;
+                    const risk = Number.parseFloat(item.amount_at_risk) || 0;
+                    const existing = groupedMap.get(key);
+                    if (existing) {
+                      existing.flags.push(item);
+                      existing.totalAtRisk += risk;
+                      if (!existing.categories.includes(item.category)) {
+                        existing.categories.push(item.category);
+                      }
+                    } else {
+                      groupedMap.set(key, {
+                        key,
+                        primary: item,
+                        flags: [item],
+                        categories: [item.category],
+                        totalAtRisk: risk,
+                      });
+                    }
+                  }
+                  const grouped = Array.from(groupedMap.values()).sort(
+                    (a, b) => b.totalAtRisk - a.totalAtRisk,
+                  );
+
+                  return grouped.map((group, index) => {
+                    const item = group.primary;
+                    return (
+                      <li
+                        key={group.key}
+                        className="rounded-xl border border-gray-200 p-4 md:p-5"
+                      >
+                        <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-semibold text-gray-500">
+                                {t("Priority {rank}", { rank: index + 1 })}
+                              </span>
+                              {group.categories.map((category) => (
+                                <span
+                                  key={category}
+                                  className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-800 dark:bg-indigo-400/15 dark:text-indigo-200"
+                                >
+                                  {t(category)}
+                                </span>
+                              ))}
+                              {group.flags.length > 1 && (
+                                <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800 dark:bg-rose-500/20 dark:text-rose-200">
+                                  {group.flags.length} {t("issues")}
+                                </span>
+                              )}
+                            </div>
+
+                            <ul className="mt-3 space-y-2">
+                              {group.flags.map((flag) => (
+                                <li
+                                  key={flag.flag_id}
+                                  className="flex flex-wrap items-start gap-2 text-sm leading-6 text-gray-700"
+                                >
+                                  <span className="mt-0.5 shrink-0 rounded bg-gray-100 px-2 py-0.5 font-mono text-xs font-semibold text-gray-800 dark:bg-white/[0.08] dark:text-slate-200">
+                                    {flag.rule_id} · v{flag.rule_version}
+                                  </span>
+                                  <span className="min-w-0 flex-1">
+                                    {t(flag.explanation)}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+
+                            <p className="mt-3 text-sm text-gray-500">
+                              {item.vendor_name || t("Supplier not identified")}
+                              {item.invoice_no
+                                ? ` · ${t("Invoice")} ${item.invoice_no}`
+                                : ""}
+                            </p>
+                          </div>
+
+                          <div className="flex shrink-0 flex-col gap-2.5 border-t border-slate-100 pt-3 md:items-end md:border-t-0 md:pt-0 dark:border-white/[0.06]">
+                            <div className="flex items-center justify-between gap-3 md:flex-col md:items-end md:gap-2">
+                              <p className="text-base font-bold tabular-nums text-gray-950 sm:text-lg">
+                                {formatRupees(String(group.totalAtRisk), locale)}
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => setFixItem(item)}
+                                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 md:order-last dark:bg-indigo-400/15 dark:text-indigo-200 dark:hover:bg-indigo-400/25"
+                              >
+                                {t("Review & Fix")}
+                                <svg
+                                  className="h-3.5 w-3.5"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  aria-hidden="true"
+                                >
+                                  <path d="m9 18 6-6-6-6" />
+                                </svg>
+                              </button>
+                            </div>
+                            <span
+                              className={`w-fit whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${trustScoreClasses(item.supplier_trust_score)}`}
+                              aria-label={
+                                item.supplier_trust_score === null
+                                  ? t("Supplier trust score not available")
+                                  : t("Supplier trust score {score} out of 100", {
+                                      score: item.supplier_trust_score,
+                                    })
+                              }
                             >
-                              <path d="m9 18 6-6-6-6" />
-                            </svg>
-                          </button>
+                              {t("Supplier Trust Score™")}{" "}
+                              {item.supplier_trust_score === null
+                                ? t("Not rated")
+                                : `${item.supplier_trust_score} / 100`}
+                            </span>
+                          </div>
                         </div>
-                        <span
-                          className={`w-fit whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${trustScoreClasses(item.supplier_trust_score)}`}
-                          aria-label={
-                            item.supplier_trust_score === null
-                              ? t("Supplier trust score not available")
-                              : t("Supplier trust score {score} out of 100", {
-                                  score: item.supplier_trust_score,
-                                })
-                          }
-                        >
-                          {t("Supplier Trust Score™")}{" "}
-                          {item.supplier_trust_score === null
-                            ? t("Not rated")
-                            : `${item.supplier_trust_score} / 100`}
-                        </span>
-                      </div>
-                    </div>
-                  </li>
-                ))}
+                      </li>
+                    );
+                  });
+                })()}
               </ol>
             )}
           </Card>
