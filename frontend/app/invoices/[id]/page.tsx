@@ -416,7 +416,7 @@ export default function InvoiceDetailPage() {
                       {t(flag.explanation)}
                     </p>
                     <p className="mt-3 text-sm font-medium text-gray-900">
-                      {t("Amount at risk: ₹{amount}", {
+                      {t("Amount at risk: {amount}", {
                         amount: formatRupees(flag.amount_at_risk, locale),
                       })}
                     </p>

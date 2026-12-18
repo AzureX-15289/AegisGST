@@ -585,7 +585,7 @@ const hindiPhrases: Record<string, string> = {
   "Deterministic compliance flags": "निश्चित अनुपालन संकेत",
   "These findings remain active until their underlying issues are corrected or verified.": "ये निष्कर्ष तब तक सक्रिय रहेंगे जब तक मूल समस्या ठीक या सत्यापित न हो।",
   "No compliance issues detected": "कोई अनुपालन समस्या नहीं मिली",
-  "Amount at risk: ₹{amount}": "जोखिम राशि: ₹{amount}",
+  "Amount at risk: {amount}": "जोखिम राशि: ₹{amount}",
   "Open source document": "मूल दस्तावेज़ खोलें",
   "Draft a supplier dispute": "आपूर्तिकर्ता विवाद का मसौदा बनाएं",
   "Prepare a factual reconciliation message. Nothing is sent until you open WhatsApp and choose to send it.": "तथ्यों पर आधारित मिलान संदेश तैयार करें। WhatsApp खोलकर भेजने का विकल्प चुनने तक कुछ नहीं भेजा जाएगा।",
